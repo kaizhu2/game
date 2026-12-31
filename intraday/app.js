@@ -63,8 +63,17 @@
   }
 
   function ensureShardsFor(mkt) {
-    var list = mkt === 'ALL' ? ['US', 'HK', 'A'] : [mkt];
-    return Promise.all(list.map(loadShard));
+    if (mkt !== 'ALL') return loadShard(mkt);
+    // Progressive fast-first-paint: load smallest shard (A) immediately (~320KB), then warm HK & US in background!
+    var order = ['A', 'HK', 'US'];
+    var loaded = order.filter(function (m) { return !!state.shards[m]; });
+    if (loaded.length === 3) return Promise.resolve();
+    var first = order.find(function (m) { return !state.shards[m]; }) || 'A';
+    return loadShard(first).then(function () {
+      setTimeout(function () {
+        order.forEach(function (m) { if (!state.shards[m]) loadShard(m).catch(function () {}); });
+      }, 350);
+    });
   }
 
   // Strictly causal intraday indicators (0..limit)

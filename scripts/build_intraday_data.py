@@ -80,7 +80,7 @@ UNIVERSE = [
     ("510300.SH", "510300.SS", "沪深300 ETF", "A", "宽基指数"),
 ]
 
-MAX_SESSIONS_PER_STOCK = 18
+MAX_SESSIONS_PER_STOCK = 12
 
 
 def r2(v):
@@ -191,6 +191,7 @@ def main():
 
     now_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M")
     shards = {"US": {}, "HK": {}, "A": {}}
+    profiles = {}
     index_items = []
     all_records = []
     max_date = ""
@@ -331,6 +332,11 @@ def main():
             "u_bar": u_bar,
             "sessions": kept,
         }
+        profiles[code] = {
+            "u_cum": u_cum,
+            "u_bar": u_bar,
+            "adr": round(med(hist_ranges[-20:]) or 2.0, 2),
+        }
         index_items.append({
             "c": code,
             "n": name,
@@ -385,6 +391,15 @@ def main():
     with open(os.path.join(data_dir, "intraday_index.json"), "w", encoding="utf-8") as f:
         json.dump(idx_payload, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
+    prof_payload = {
+        "updated_at": now_str,
+        "schema_version": "1.0.0",
+        "asof": max_date,
+        "profiles": profiles,
+    }
+    with open(os.path.join(data_dir, "intraday_profiles.json"), "w", encoding="utf-8") as f:
+        json.dump(prof_payload, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
     for mk, data in shards.items():
         shard_payload = {
             "updated_at": now_str,
@@ -398,7 +413,7 @@ def main():
 
     print("Intraday 5m dataset built in %.1fs: %d stocks, %d sessions stored (%d scanned), %d PIT samples" % (
         time.time() - t0, len(index_items), total_sessions_stored, total_sessions_scanned, len(all_records)))
-    for fn in ("intraday_index.json", "intraday_US.json", "intraday_HK.json", "intraday_A.json"):
+    for fn in ("intraday_index.json", "intraday_profiles.json", "intraday_US.json", "intraday_HK.json", "intraday_A.json"):
         fp = os.path.join(data_dir, fn)
         print("  %-22s %.1f KB" % (fn, os.path.getsize(fp) / 1024.0))
     print("  Baseline ToClose:", empirical["baseline"])

@@ -3,22 +3,26 @@
 
   var WL_KEY = 'wbgame_radar_watchlist_v1';
   var DEFAULT_WL = ['NVDA', 'AAPL', 'TSLA', '00700', '09988', '01810', '600519.SH', '300750.SZ', '002594.SZ'];
+  var US_NYSE = { JPM:1, GS:1, MS:1, XOM:1, CVX:1, LLY:1, V:1, MA:1, WMT:1, KO:1, UNH:1, DIS:1, NKE:1, BA:1, CAT:1, GE:1, UBER:1, ORCL:1, CRM:1, NOW:1, PFE:1, VST:1, DG:1, EL:1, SPY:1, GLD:1, 'BRK.B':1, 'BRK-B':1, BABA:1, TSM:1 };
+  var TICKER_CACHE = {};
+  var CACHE_TTL_MS = 180000; // 3-min instant watchlist switch cache
+  var reqSeq = 0;
 
   var state = {
     models: null,
     dailyIndex: null,
-    intraIndex: null,
+    intraProfiles: {},
     localDailyShards: {},
     localIntraShards: {},
     watchlist: loadWatchlist(),
     sym: null,
     quote: null,
-    dailyBars: null,     // { d:[], o:[], h:[], l:[], c:[], v:[], source:'' }
-    intraSess: null,     // { d:'', pc:0, adr:2, t:[], o:[], h:[], l:[], c:[], v:[], u_bar:[], u_cum:[], source:'' }
+    dailyBars: null,
+    intraSess: null,
     scrubIdx: null,
     showVerify: true,
     dailyPrefs: { ma: true, boll: true, macd: true, rsi: true, stop: true },
-    intraView: 'tape',   // 'tape' | 'candle'
+    intraView: 'tape',
     intraPrefs: { vwap: true, orb: true, rsi: true },
     lastDailyEval: null,
     lastIntraEval: null
@@ -118,10 +122,34 @@
       emCands = ['116.' + hk5];
     } else {
       var uDot = code.replace(/-/g, '.');
-      txCands = ['us' + uDot + '.OQ', 'us' + uDot + '.N', 'us' + uDot + '.AM', 'us' + uDot];
-      emCands = ['105.' + uDot, '106.' + uDot, '107.' + uDot];
+      if (US_NYSE[uDot] || US_NYSE[code]) {
+        txCands = ['us' + uDot + '.N', 'us' + uDot + '.OQ', 'us' + uDot + '.AM'];
+        emCands = ['106.' + uDot, '105.' + uDot, '107.' + uDot];
+      } else {
+        txCands = ['us' + uDot + '.OQ', 'us' + uDot + '.N', 'us' + uDot + '.AM'];
+        emCands = ['105.' + uDot, '106.' + uDot, '107.' + uDot];
+      }
     }
     return { code: code, mkt: mkt, name: name || code, sec: sec || '', txCands: txCands, emCands: emCands };
+  }
+
+  // Parallel race: resolves with the FIRST truthy value, or null if all reject/return null
+  function raceFirstValid(promises) {
+    return new Promise(function (resolve) {
+      if (!promises || !promises.length) { resolve(null); return; }
+      var done = false;
+      var rem = promises.length;
+      promises.forEach(function (p) {
+        Promise.resolve(p).then(function (val) {
+          rem -= 1;
+          if (!done && val) { done = true; resolve(val); }
+          else if (!done && rem <= 0) { done = true; resolve(null); }
+        }, function () {
+          rem -= 1;
+          if (!done && rem <= 0) { done = true; resolve(null); }
+        });
+      });
+    });
   }
 
   /* ==================== 2. LIVE BROWSER DATA FETCHERS (ZERO BACKEND) ==================== */
@@ -186,18 +214,14 @@
     });
   }
 
-  // Daily K-line (260D qfq): Tencent fqkline -> Eastmoney kline -> Local shard fallback
-  function fetchLiveDaily(sym, preferredTx) {
-    var txList = preferredTx ? [preferredTx].concat(sym.txCands.filter(function (x) { return x !== preferredTx; })) : sym.txCands;
-
-    function tryTx(idx) {
-      if (idx >= txList.length) return tryEm(0);
-      var tx = txList[idx];
+  // Daily K-line (260D qfq): Parallel Tencent fqkline -> Parallel Eastmoney kline -> Local shard fallback
+  function fetchLiveDaily(sym) {
+    function oneTx(tx) {
       var url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=' + encodeURIComponent(tx) + ',day,,,260,qfq';
-      return fetchWithTimeout(url, 5500).then(function (j) {
+      return fetchWithTimeout(url, 2600).then(function (j) {
         var box = j && j.data && j.data[tx];
         var arr = box && (box.qfqday || box.day);
-        if (!Array.isArray(arr) || arr.length < 30) return tryTx(idx + 1);
+        if (!Array.isArray(arr) || arr.length < 30) return null;
         var d = [], o = [], h = [], l = [], c = [], v = [];
         for (var i = 0; i < arr.length; i++) {
           var r = arr[i];
@@ -206,19 +230,16 @@
           d.push(String(r[0]).slice(0, 10));
           o.push(op); c.push(cl); h.push(hi); l.push(lo); v.push(vl);
         }
-        if (c.length < 30) return tryTx(idx + 1);
-        return { d: d, o: o, h: h, l: l, c: c, v: v, source: '腾讯实盘日K (前复权)', tx: tx };
-      }).catch(function () { return tryTx(idx + 1); });
+        return c.length >= 30 ? { d: d, o: o, h: h, l: l, c: c, v: v, source: '腾讯实盘日K (前复权)', tx: tx } : null;
+      }).catch(function () { return null; });
     }
 
-    function tryEm(idx) {
-      if (idx >= sym.emCands.length) return tryLocal();
-      var em = sym.emCands[idx];
+    function oneEm(em) {
       var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + encodeURIComponent(em) +
         '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=101&fqt=1&end=20500101&lmt=260';
-      return fetchWithTimeout(url, 5500).then(function (j) {
+      return fetchWithTimeout(url, 2600).then(function (j) {
         var kl = j && j.data && j.data.klines;
-        if (!Array.isArray(kl) || kl.length < 30) return tryEm(idx + 1);
+        if (!Array.isArray(kl) || kl.length < 30) return null;
         var d = [], o = [], h = [], l = [], c = [], v = [];
         for (var i = 0; i < kl.length; i++) {
           var p = kl[i].split(',');
@@ -226,8 +247,8 @@
           if (!isFinite(cl) || cl <= 0) continue;
           d.push(p[0]); o.push(op); c.push(cl); h.push(hi); l.push(lo); v.push(vl);
         }
-        return { d: d, o: o, h: h, l: l, c: c, v: v, source: '东财实盘日K (前复权)', em: em, name: j.data.name };
-      }).catch(function () { return tryEm(idx + 1); });
+        return c.length >= 30 ? { d: d, o: o, h: h, l: l, c: c, v: v, source: '东财实盘日K (前复权)', em: em, name: j.data.name } : null;
+      }).catch(function () { return null; });
     }
 
     function tryLocal() {
@@ -250,7 +271,12 @@
       });
     }
 
-    return tryTx(0);
+    // Try primary Tencent first (single fast call), if miss race remaining Tx + Em in parallel, then local fallback
+    return oneTx(sym.txCands[0]).then(function (r) {
+      if (r) return r;
+      var rest = sym.txCands.slice(1).map(oneTx).concat(sym.emCands.slice(0, 2).map(oneEm));
+      return raceFirstValid(rest);
+    }).then(function (r) { return r || tryLocal(); });
   }
 
   // Resample 1-minute cumulative or bar series into clean 5-minute OHLCV bars
@@ -285,7 +311,7 @@
     };
   }
 
-  function fetchLocalIntraProfile(sym) {
+  function fetchLocalIntraFallback(sym) {
     var mk = sym.mkt;
     if (state.localIntraShards[mk]) return Promise.resolve(state.localIntraShards[mk][sym.code] || null);
     return WBFetch.fetchJSON('../data/intraday_' + mk + '.json').then(function (x) {
@@ -294,15 +320,13 @@
     }).catch(function () { return null; });
   }
 
-  // Real-time Intraday Minute Tape:
-  //   A/HK: Tencent minute/query -> Eastmoney trends2 -> Local intraday shard
-  //   US  : Eastmoney trends2 -> Eastmoney klt=5 -> Local intraday shard
-  function fetchLiveIntraday(sym, preferredTx, dailyBars) {
-    var localP = fetchLocalIntraProfile(sym);
-
+  // Real-time Intraday Minute Tape (ZERO unconditional 1.2MB local shard download! Uses 15KB intraday_profiles.json):
+  //   A/HK: Tencent minute/query (2.4s) -> Eastmoney trends2 (2.4s) -> Local shard fallback
+  //   US  : Parallel race Eastmoney trends2 [primary + secondary] (2.4s) -> Local shard fallback
+  function fetchLiveIntraday(sym) {
     function parseTxMin(tx) {
       var url = 'https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=' + encodeURIComponent(tx);
-      return fetchWithTimeout(url, 5500).then(function (j) {
+      return fetchWithTimeout(url, 2400).then(function (j) {
         var box = j && j.data && j.data[tx];
         var arr = box && box.data && box.data.data;
         if (!Array.isArray(arr) || arr.length < 15) return null;
@@ -313,15 +337,13 @@
         var prevCumV = 0;
         for (var i = 0; i < arr.length; i++) {
           var p = String(arr[i]).trim().split(/\s+/);
-          if (p.length < 3) continue;
-          var hmRaw = p[0];
-          if (hmRaw.length !== 4) continue;
+          if (p.length < 3 || p[0].length !== 4) continue;
           var px = parseFloat(p[1]);
           var cumV = parseFloat(p[2]) || 0;
           if (!isFinite(px) || px <= 0) continue;
           var dv = Math.max(0, cumV - prevCumV);
           prevCumV = cumV;
-          mins.push({ hm: hmRaw.slice(0, 2) + ':' + hmRaw.slice(2, 4), o: px, h: px, l: px, c: px, v: dv });
+          mins.push({ hm: p[0].slice(0, 2) + ':' + p[0].slice(2, 4), o: px, h: px, l: px, c: px, v: dv });
         }
         if (mins.length < 15) return null;
         var res = resample1mTo5m(mins);
@@ -329,15 +351,13 @@
       }).catch(function () { return null; });
     }
 
-    function tryEmTrends(idx) {
-      if (idx >= sym.emCands.length) return tryEm5m(0);
-      var em = sym.emCands[idx];
+    function oneEmTrends(em) {
       var url = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=' + encodeURIComponent(em) +
         '&fields1=f1,f2,f3,f4,f5,f6,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1';
-      return fetchWithTimeout(url, 5500).then(function (j) {
+      return fetchWithTimeout(url, 2600).then(function (j) {
         var d = j && j.data;
         var tr = d && d.trends;
-        if (!Array.isArray(tr) || tr.length < 15) return tryEmTrends(idx + 1);
+        if (!Array.isArray(tr) || tr.length < 15) return null;
         var pc = parseFloat(d.preClose);
         var dstr = tr[0].slice(0, 10);
         var mins = [];
@@ -348,92 +368,73 @@
           if (!isFinite(cl) || cl <= 0) continue;
           mins.push({ hm: hm, o: op, h: hi, l: lo, c: cl, v: vl });
         }
-        if (mins.length < 15) return tryEmTrends(idx + 1);
+        if (mins.length < 15) return null;
         var res = resample1mTo5m(mins);
         return { d: dstr, pc: isFinite(pc) && pc > 0 ? pc : null, t: res.t, o: res.o, h: res.h, l: res.l, c: res.c, v: res.v, source: '东财实时分时 (1m→5m)', name: d.name };
-      }).catch(function () { return tryEmTrends(idx + 1); });
-    }
-
-    function tryEm5m(idx) {
-      if (idx >= sym.emCands.length) return Promise.resolve(null);
-      var em = sym.emCands[idx];
-      var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + encodeURIComponent(em) +
-        '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=5&fqt=1&end=20500101&lmt=100';
-      return fetchWithTimeout(url, 5500).then(function (j) {
-        var kl = j && j.data && j.data.klines;
-        if (!Array.isArray(kl) || kl.length < 15) return tryEm5m(idx + 1);
-        var lastDate = kl[kl.length - 1].slice(0, 10);
-        var today = kl.filter(function (x) { return x.slice(0, 10) === lastDate; });
-        var prevBars = kl.filter(function (x) { return x.slice(0, 10) !== lastDate; });
-        var pc = prevBars.length ? parseFloat(prevBars[prevBars.length - 1].split(',')[2]) : null;
-        var t = [], o = [], h = [], l = [], c = [], v = [];
-        for (var i = 0; i < today.length; i++) {
-          var p = today[i].split(',');
-          t.push((p[0].split(' ')[1] || '').slice(0, 5));
-          o.push(parseFloat(p[1])); c.push(parseFloat(p[2])); h.push(parseFloat(p[3])); l.push(parseFloat(p[4])); v.push(parseFloat(p[5]) || 0);
-        }
-        return { d: lastDate, pc: pc, t: t, o: o, h: h, l: l, c: c, v: v, source: '东财实时 5m K线' };
-      }).catch(function () { return tryEm5m(idx + 1); });
+      }).catch(function () { return null; });
     }
 
     var liveP = (sym.mkt === 'US')
-      ? tryEmTrends(0)
-      : parseTxMin(preferredTx || sym.txCands[0]).then(function (r) { return r || tryEmTrends(0); });
+      ? oneEmTrends(sym.emCands[0]).then(function (r) { return r || raceFirstValid(sym.emCands.slice(1).map(oneEmTrends)); })
+      : parseTxMin(sym.txCands[0]).then(function (r) { return r || oneEmTrends(sym.emCands[0]); });
 
-    return Promise.all([liveP, localP]).then(function (arr) {
-      var live = arr[0], loc = arr[1];
-      var sess = live;
-      if (!sess && loc && loc.sessions && loc.sessions.length) {
+    return liveP.then(function (sess) {
+      if (sess) return sess;
+      // Only download local intraday shard when live intraday truly unavailable!
+      return fetchLocalIntraFallback(sym).then(function (loc) {
+        if (!loc || !loc.sessions || !loc.sessions.length) return null;
         var ls = loc.sessions[loc.sessions.length - 1];
-        sess = {
+        return {
           d: ls.d, pc: ls.pc, adr: ls.adr,
           t: ls.t.slice(), o: ls.o.slice(), h: ls.h.slice(), l: ls.l.slice(), c: ls.c.slice(), v: ls.v.slice(),
           source: '本地 5m 题库最近交易日 (兜底)'
         };
-      }
-      if (!sess) return null;
-
-      // Resolve exact PrevClose & 20-day ADR from Daily K-Line
-      if ((!sess.pc || !isFinite(sess.pc)) && dailyBars && dailyBars.c.length >= 2) {
-        var nD = dailyBars.c.length;
-        var lastD = dailyBars.d[nD - 1];
-        sess.pc = (sess.d && lastD === sess.d) ? dailyBars.c[nD - 2] : dailyBars.c[nD - 1];
-      }
-      if (!sess.pc || !isFinite(sess.pc)) sess.pc = sess.o[0];
-
-      if (!sess.adr && dailyBars && dailyBars.c.length >= 21) {
-        var rngs = [];
-        var nD2 = dailyBars.c.length;
-        for (var k = Math.max(1, nD2 - 21); k < nD2; k++) {
-          var prevC = dailyBars.c[k - 1];
-          if (prevC > 0) rngs.push((dailyBars.h[k] - dailyBars.l[k]) / prevC * 100);
-        }
-        rngs.sort(function (a, b) { return a - b; });
-        sess.adr = rngs.length ? +rngs[Math.floor(rngs.length / 2)].toFixed(2) : 2.2;
-      }
-      if (!sess.adr) sess.adr = 2.2;
-
-      // Attach U-shaped normal volume curve (from local 60D profile if in 45 pool, else smooth U-template scaled to session mean)
-      if (loc && loc.u_bar && loc.u_bar.length) {
-        sess.u_bar = loc.u_bar;
-        sess.u_cum = loc.u_cum;
-      } else {
-        var mLen = sess.v.length;
-        var avgV = sess.v.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, mLen);
-        var ub = [], uc = [], cs = 0;
-        for (var u = 0; u < mLen; u++) {
-          var frac = mLen > 1 ? u / (mLen - 1) : 0.5;
-          var w = 0.65 + 1.40 * Math.pow(2 * frac - 1, 2); // canonical U-shape
-          var bv = Math.round(avgV * w);
-          cs += bv;
-          ub.push(bv);
-          uc.push(cs);
-        }
-        sess.u_bar = ub;
-        sess.u_cum = uc;
-      }
-      return sess;
+      });
     });
+  }
+
+  function enrichIntraSession(sess, sym, dailyBars) {
+    if (!sess) return null;
+    if ((!sess.pc || !isFinite(sess.pc)) && dailyBars && dailyBars.c.length >= 2) {
+      var nD = dailyBars.c.length;
+      var lastD = dailyBars.d[nD - 1];
+      sess.pc = (sess.d && lastD === sess.d) ? dailyBars.c[nD - 2] : dailyBars.c[nD - 1];
+    }
+    if (!sess.pc || !isFinite(sess.pc)) sess.pc = sess.o[0];
+
+    var prof = state.intraProfiles && state.intraProfiles[sym.code];
+    if (!sess.adr && prof && prof.adr) sess.adr = prof.adr;
+    if (!sess.adr && dailyBars && dailyBars.c.length >= 21) {
+      var rngs = [];
+      var nD2 = dailyBars.c.length;
+      for (var k = Math.max(1, nD2 - 21); k < nD2; k++) {
+        var prevC = dailyBars.c[k - 1];
+        if (prevC > 0) rngs.push((dailyBars.h[k] - dailyBars.l[k]) / prevC * 100);
+      }
+      rngs.sort(function (a, b) { return a - b; });
+      sess.adr = rngs.length ? +rngs[Math.floor(rngs.length / 2)].toFixed(2) : 2.2;
+    }
+    if (!sess.adr) sess.adr = 2.2;
+
+    if (prof && prof.u_bar && prof.u_bar.length) {
+      sess.u_bar = prof.u_bar;
+      sess.u_cum = prof.u_cum;
+    } else if (!sess.u_bar) {
+      var mLen = sess.v.length;
+      var avgV = sess.v.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, mLen);
+      var ub = [], uc = [], cs = 0;
+      for (var u = 0; u < mLen; u++) {
+        var frac = mLen > 1 ? u / (mLen - 1) : 0.5;
+        var w = 0.65 + 1.40 * Math.pow(2 * frac - 1, 2);
+        var bv = Math.round(avgV * w);
+        cs += bv;
+        ub.push(bv);
+        uc.push(cs);
+      }
+      sess.u_bar = ub;
+      sess.u_cum = uc;
+    }
+    return sess;
   }
 
   /* ==================== 3. TRAINED MODEL SCORING ENGINES ==================== */
@@ -1194,15 +1195,34 @@
     renderIntradaySignalPanel();
   }
 
-  function loadTicker(rawQuery) {
+  function mergeQuoteIntoDaily(dBars, q) {
+    if (!dBars || !q || !(q.px > 0)) return;
+    var qDate = (q.time && q.time.length >= 8) ? (q.time.slice(0, 4) + '-' + q.time.slice(4, 6) + '-' + q.time.slice(6, 8)) : '';
+    var lastD = dBars.d[dBars.d.length - 1];
+    if (qDate && qDate > lastD) {
+      dBars.d.push(qDate);
+      dBars.o.push(q.open);
+      dBars.h.push(Math.max(q.high, q.px, q.open));
+      dBars.l.push(Math.min(q.low, q.px, q.open));
+      dBars.c.push(q.px);
+      dBars.v.push(q.vol || dBars.v[dBars.v.length - 1]);
+    } else if (qDate && qDate === lastD) {
+      var li = dBars.c.length - 1;
+      dBars.c[li] = q.px;
+      if (q.high > dBars.h[li]) dBars.h[li] = q.high;
+      if (q.low > 0 && q.low < dBars.l[li]) dBars.l[li] = q.low;
+    }
+  }
+
+  function loadTicker(rawQuery, forceRefresh) {
     var sym = parseSymbol(rawQuery);
     if (!sym) {
       document.getElementById('resAdvice').textContent = '无法识别代码「' + rawQuery + '」，请输入标准 A/港/美股代码（如 NVDA、00700、600519）或龙头中文名。';
       return;
     }
+    var mySeq = ++reqSeq;
     state.sym = sym;
     document.getElementById('tickerInput').value = sym.code;
-    document.getElementById('qName').textContent = '正在拉取 ' + sym.name + ' (' + sym.code + ') 实时日K与分时…';
     renderWatchlist();
 
     try {
@@ -1211,42 +1231,55 @@
       window.history.replaceState(null, '', u.toString());
     } catch (e) {}
 
-    fetchTencentQuoteJSONP(sym.txCands).then(function (q) {
+    // Instant <25ms watchlist switching from 3-min memory cache
+    var cached = !forceRefresh && TICKER_CACHE[sym.code];
+    if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+      state.quote = cached.quote;
+      if (cached.name) sym.name = cached.name;
+      state.dailyBars = cached.dailyBars;
+      state.intraSess = cached.intraSess;
+      state.scrubIdx = state.intraSess ? (state.intraSess.t.length - 1) : null;
+      state.lastDailyEval = state.dailyBars ? evaluateDaily20D(state.dailyBars, null) : null;
+      if (state.dailyBars && state.lastDailyEval) { renderDailyChart(); renderDailySignalPanel(); }
+      if (state.intraSess) updateScrubAndRedraw();
+      else { state.lastIntraEval = null; renderResonanceBanner(); }
+      return;
+    }
+
+    document.getElementById('qName').textContent = '正在并行拉取 ' + sym.name + ' (' + sym.code + ') 实时行情…';
+    state.quote = null; state.dailyBars = null; state.intraSess = null; state.lastDailyEval = null; state.lastIntraEval = null;
+
+    // Launch ALL 3 live streams 100% IN PARALLEL (zero waterfall!)
+    var pQuote = fetchTencentQuoteJSONP(sym.txCands);
+    var pDaily = fetchLiveDaily(sym);
+    var pIntra = fetchLiveIntraday(sym);
+
+    // Progressive Render 1: Paint Daily K-Line + 20D Model the instant Daily arrives (~250ms!)
+    Promise.all([pDaily, pQuote]).then(function (arr) {
+      if (mySeq !== reqSeq) return;
+      var dBars = arr[0], q = arr[1];
       state.quote = q;
       if (q && q.name) sym.name = q.name;
-      var prefTx = q ? q.tx : null;
-      return fetchLiveDaily(sym, prefTx).then(function (dBars) {
-        // Merge live spot quote into today's daily candle if newer!
-        if (dBars && q && q.px > 0) {
-          var qDate = (q.time && q.time.length >= 8) ? (q.time.slice(0, 4) + '-' + q.time.slice(4, 6) + '-' + q.time.slice(6, 8)) : '';
-          var lastD = dBars.d[dBars.d.length - 1];
-          if (qDate && qDate > lastD) {
-            dBars.d.push(qDate);
-            dBars.o.push(q.open);
-            dBars.h.push(Math.max(q.high, q.px, q.open));
-            dBars.l.push(Math.min(q.low, q.px, q.open));
-            dBars.c.push(q.px);
-            dBars.v.push(q.vol || dBars.v[dBars.v.length - 1]);
-          } else if (qDate && qDate === lastD) {
-            var li = dBars.c.length - 1;
-            dBars.c[li] = q.px;
-            if (q.high > dBars.h[li]) dBars.h[li] = q.high;
-            if (q.low > 0 && q.low < dBars.l[li]) dBars.l[li] = q.low;
-          }
-        }
-        state.dailyBars = dBars;
-        return fetchLiveIntraday(sym, prefTx, dBars);
-      });
-    }).then(function (sess) {
-      state.intraSess = sess;
-      state.scrubIdx = sess ? (sess.t.length - 1) : null;
-      state.lastDailyEval = state.dailyBars ? evaluateDaily20D(state.dailyBars, null) : null;
-      if (state.dailyBars && state.lastDailyEval) {
+      else if (dBars && dBars.name) sym.name = dBars.name;
+      mergeQuoteIntoDaily(dBars, q);
+      state.dailyBars = dBars;
+      state.lastDailyEval = dBars ? evaluateDaily20D(dBars, state.lastIntraEval) : null;
+      if (dBars && state.lastDailyEval) {
         renderDailyChart();
         renderDailySignalPanel();
       } else {
         document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
       }
+      renderResonanceBanner();
+    });
+
+    // Progressive Render 2: Paint Intraday Tape + Fusion Model the instant Intraday arrives!
+    Promise.all([pIntra, pDaily]).then(function (arr) {
+      if (mySeq !== reqSeq) return;
+      var sess = enrichIntraSession(arr[0], sym, arr[1]);
+      if (sess && sess.name && !state.quote) sym.name = sess.name;
+      state.intraSess = sess;
+      state.scrubIdx = sess ? (sess.t.length - 1) : null;
       if (sess) {
         updateScrubAndRedraw();
       } else {
@@ -1254,6 +1287,11 @@
         document.getElementById('intraSignalPanel').innerHTML = '暂未获取到该标的日内分时数据（可能为休市或非交易标的）。';
         renderResonanceBanner();
       }
+      // Save to 3-min instant-switch cache once both streams complete
+      TICKER_CACHE[sym.code] = {
+        ts: Date.now(), name: sym.name,
+        quote: state.quote, dailyBars: state.dailyBars, intraSess: state.intraSess
+      };
     });
   }
 
@@ -1288,7 +1326,7 @@
     });
     document.addEventListener('click', function (e) { if (!e.target.closest('.search-box')) drop.classList.remove('open'); });
     document.getElementById('btnGo').onclick = function () { drop.classList.remove('open'); loadTicker(inp.value); };
-    document.getElementById('btnRefresh').onclick = function () { if (state.sym) loadTicker(state.sym.code); };
+    document.getElementById('btnRefresh').onclick = function () { if (state.sym) loadTicker(state.sym.code, true); };
     document.getElementById('btnStar').onclick = function () {
       if (!state.sym) return;
       var c = state.sym.code;
@@ -1346,10 +1384,12 @@
     bindEvents();
     Promise.all([
       WBFetch.fetchJSON('../data/signal_models.json'),
-      WBFetch.fetchJSON('../data/daily_index.json')
+      WBFetch.fetchJSON('../data/daily_index.json'),
+      WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
       state.models = arr[0];
       state.dailyIndex = arr[1];
+      state.intraProfiles = (arr[2] && arr[2].profiles) || {};
       document.getElementById('asof').textContent = '模型更新 ' + (state.models.updated_at || '') + ' · 实盘直连';
       renderWatchlist();
       renderMethodManual();

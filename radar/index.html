@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://web.ifzq.gtimg.cn" crossorigin>
+<link rel="preconnect" href="https://qt.gtimg.cn">
+<link rel="preconnect" href="https://push2his.eastmoney.com" crossorigin>
 <title>实战看图决策台 (RADAR) · WorkBuddy Game</title>
 <style>
 .search-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -90,6 +93,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
 <script src="../theme.js?v=3"></script>
 <script src="../shared/wb-utils.js"></script>
 <script src="../shared/unified-fetch.js"></script>
+<script>WBFetch.prefetch(['../data/signal_models.json','../data/daily_index.json','../data/intraday_profiles.json']);</script>
 <script src="../shared/l1-governance.js"></script>
 <script src="../shared/vendor/echarts.min.js"></script>
 <script src="../shared/unified-echarts.js"></script>
