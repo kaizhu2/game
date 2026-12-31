@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WorkBuddy Game — 9-Gate Site Parity & Page Governance Auditor."""
+"""WorkBuddy Game — 10-Gate Site Parity, Data Integrity & CI Governance Auditor."""
 import glob
 import json
 import os
@@ -103,17 +103,30 @@ def main():
         if res.returncode != 0:
             failures.append(f"Gate8({os.path.relpath(p, REPO_ROOT)}): {res.stderr.strip()[:160]}")
 
-    # Gate 9: Non-empty HTML > 1000 bytes
+    # Gate 9: Non-empty HTML + strict JSON (0 NaN/Inf + updated_at first key)
     for p in html_files:
         if os.path.getsize(p) < 1000:
             failures.append(f"Gate9({os.path.relpath(p, REPO_ROOT)}): HTML < 1000B")
+    for jf in sorted(glob.glob(os.path.join(REPO_ROOT, "data", "*.json"))):
+        raw = read_text(jf)
+        if re.search(r'(?<!")\b(NaN|Infinity|-Infinity)\b(?!")', raw):
+            failures.append(f"Gate9({os.path.relpath(jf, REPO_ROOT)}): contains NaN/Infinity")
+        d = json.loads(raw)
+        if next(iter(d.keys()), None) != "updated_at":
+            failures.append(f"Gate9({os.path.relpath(jf, REPO_ROOT)}): updated_at is not first key")
+
+    # Gate 10: Every scripts/build_*.py must be wired into .github/workflows/*.yml
+    wf_all = "\n".join(read_text(w) for w in glob.glob(os.path.join(REPO_ROOT, ".github", "workflows", "*.yml")))
+    for bs in sorted(glob.glob(os.path.join(REPO_ROOT, "scripts", "build_*.py"))):
+        if os.path.basename(bs) not in wf_all:
+            failures.append(f"Gate10: {os.path.basename(bs)} not wired into any CI workflow")
 
     if failures:
         print(f"GAME AUDIT FAILED ({len(failures)} issues):")
         for f in failures:
             print("  -", f)
         sys.exit(1)
-    print(f"ALL 9 GAME PARITY GATES PASSED ({len(html_files)} HTML pages, {len(card_ids)} game cards, {len(js_files)} JS files).")
+    print(f"ALL 10 GAME PARITY GATES PASSED ({len(html_files)} HTML pages, {len(card_ids)} game cards, {len(js_files)} JS files).")
 
 
 if __name__ == "__main__":

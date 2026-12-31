@@ -155,7 +155,7 @@
     var pct = next ? Math.max(0, Math.min(100, Math.round((acc.elo - tier.min) / Math.max(1, next.min - tier.min) * 100))) : 100;
     var wr = acc.rounds ? (acc.wins / acc.rounds * 100).toFixed(1) + '%' : '—';
     document.getElementById('wbAccNick').value = acc.nickname;
-    var gNames = { quiz: '蒙眼K线', knife: '接飞刀', pair: '二选一擂台', roulette: '财报轮盘', sprint: '60秒牛熊', diamond: '钻石手', wordle: '财务破案', draft: '风格选秀' };
+    var gNames = { quiz: '蒙眼日K线', knife: '接飞刀', pair: '二选一擂台', roulette: '财报轮盘', sprint: '60秒牛熊', diamond: '钻石手', wordle: '财务破案', draft: '风格选秀' };
     var rows = Object.keys(gNames).map(function (k) {
       var g = acc.byGame[k] || { rounds: 0, wins: 0, eloDelta: 0 };
       var gwr = g.rounds ? (g.wins / g.rounds * 100).toFixed(0) + '%' : '—';
@@ -200,24 +200,21 @@
     holder.innerHTML = '<span class="tier-dot" style="background:' + tier.color + '"></span><span>' + tier.icon + ' ' + acc.nickname + ' · ' + tier.name + ' (' + acc.elo + ')</span>';
   }
 
-  // Unified Data Fetcher reading live data from kaizhu2/tools (same-origin on GitHub Pages)
+  // Unified Data Fetchers: local game daily OHLCV + cross-repo tools data
   var CACHE = {};
   function toolsUrls(relPath) {
-    return [
-      '../tools/' + relPath,
-      'https://kaizhu2.github.io/tools/' + relPath
-    ];
+    return ['../tools/' + relPath, 'https://kaizhu2.github.io/tools/' + relPath];
   }
   function fetchToolsJSON(relPath) {
-    if (CACHE[relPath]) return CACHE[relPath];
+    if (CACHE['t:' + relPath]) return CACHE['t:' + relPath];
     var p = (window.WBFetch && WBFetch.fetchJSON)
       ? WBFetch.fetchJSON(toolsUrls(relPath), { timeoutMs: 15000 })
-      : fetch('https://kaizhu2.github.io/tools/' + relPath).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
-    CACHE[relPath] = p;
+      : fetch(toolsUrls(relPath)[1]).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    CACHE['t:' + relPath] = p;
     return p;
   }
   function fetchToolsBin(relPath) {
-    if (CACHE[relPath]) return CACHE[relPath];
+    if (CACHE['tb:' + relPath]) return CACHE['tb:' + relPath];
     var urls = toolsUrls(relPath);
     var p = fetch(urls[0]).then(function (r) {
       if (r.ok) return r.arrayBuffer();
@@ -225,7 +222,34 @@
     }).catch(function () {
       return fetch(urls[1]).then(function (r2) { if (!r2.ok) throw new Error('HTTP ' + r2.status); return r2.arrayBuffer(); });
     });
-    CACHE[relPath] = p;
+    CACHE['tb:' + relPath] = p;
+    return p;
+  }
+  function fetchDailyJSON(fname) {
+    if (CACHE['d:' + fname]) return CACHE['d:' + fname];
+    var urls = ['../data/' + fname, './data/' + fname, 'https://kaizhu2.github.io/game/data/' + fname];
+    var p = (window.WBFetch && WBFetch.fetchJSON)
+      ? WBFetch.fetchJSON(urls, { timeoutMs: 18000 })
+      : fetch(urls[0]).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    CACHE['d:' + fname] = p;
+    return p;
+  }
+  function fetchAllDaily() {
+    if (CACHE['d:ALL']) return CACHE['d:ALL'];
+    var p = Promise.all([
+      fetchDailyJSON('daily_index.json'),
+      fetchDailyJSON('daily_US.json'),
+      fetchDailyJSON('daily_HK.json'),
+      fetchDailyJSON('daily_A.json')
+    ]).then(function (res) {
+      var stocks = {};
+      [res[1], res[2], res[3]].forEach(function (sh) {
+        var st = (sh && sh.stocks) || {};
+        Object.keys(st).forEach(function (k) { stocks[k] = st[k]; });
+      });
+      return { index: res[0], stocks: stocks };
+    });
+    CACHE['d:ALL'] = p;
     return p;
   }
 
@@ -238,7 +262,9 @@
     openAccountModal: openModal,
     renderHeaderBadge: renderHeaderBadge,
     fetchToolsJSON: fetchToolsJSON,
-    fetchToolsBin: fetchToolsBin
+    fetchToolsBin: fetchToolsBin,
+    fetchDailyJSON: fetchDailyJSON,
+    fetchAllDaily: fetchAllDaily
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderHeaderBadge);
