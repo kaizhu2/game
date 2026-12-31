@@ -46,6 +46,22 @@
   }
   // ECharts options use CN-canonical colors; unified-echarts.js auto-swaps symmetrically once for HK mode
   function chartUpDown() { return { up: '#e11d48', dn: '#10b981' }; }
+  function localKdjSeries(highs, lows, closes, period) {
+    var p = period || 9, n = closes.length;
+    var k = new Array(n).fill(50), d = new Array(n).fill(50), j = new Array(n).fill(50);
+    for (var i = p - 1; i < n; i++) {
+      var hh = -Infinity, ll = Infinity;
+      for (var m = i - p + 1; m <= i; m++) {
+        if (highs[m] > hh) hh = highs[m];
+        if (lows[m] < ll) ll = lows[m];
+      }
+      var rsv = (hh - ll) > 1e-8 ? ((closes[i] - ll) / (hh - ll) * 100) : 50;
+      k[i] = (2 / 3) * k[i - 1] + (1 / 3) * rsv;
+      d[i] = (2 / 3) * d[i - 1] + (1 / 3) * k[i];
+      j[i] = 3 * k[i] - 2 * d[i];
+    }
+    return { k: k, d: d, j: j };
+  }
   function fmtSgn(v, dec, suf) {
     if (v === null || v === undefined || !isFinite(v)) return '—';
     return (v >= 0 ? '+' : '') + Number(v).toFixed(dec) + (suf || '');
@@ -514,7 +530,7 @@
     var atr60Avg = atr60Slice.length ? (atr60Slice.reduce(function (a, b) { return a + b; }, 0) / atr60Slice.length) : atrV;
     var atrRat = atr60Avg > 1e-8 ? (atrV / atr60Avg) : 1.0;
     var vcpBreak = (atrRat < 0.85 && px > m20 && volR > 0.15 && bodyDisplay > 0.15) ? 1.0 : 0.0;
-    var kdj = WBCoach.kdjSeries(h, l, c, 9);
+    var kdj = (window.WBCoach && typeof WBCoach.kdjSeries === 'function') ? WBCoach.kdjSeries(h, l, c, 9) : localKdjSeries(h, l, c, 9);
     var kdjJ = kdj.j[i] !== undefined ? kdj.j[i] : 50;
     var kdjMom = clamp((kdjJ - 50) / 50, -1.5, 1.5);
     var macdObvSyn = clamp(macdH * (1 + obvS), -10, 10);
@@ -561,8 +577,10 @@
 
     var zLog = mod.b_log, expRet = mod.b_ret;
     var contribs = [];
-    for (var j = 0; j < mod.features.length; j++) {
-      var z = clamp((rawVec[j] - mod.mu[j]) / Math.max(1e-6, mod.sd[j]), -3.5, 3.5);
+    var nF = Math.min(mod.features.length, rawVec.length, mod.mu.length, mod.sd.length, mod.w_log.length);
+    for (var j = 0; j < nF; j++) {
+      var rvj = isFinite(rawVec[j]) ? rawVec[j] : mod.mu[j];
+      var z = clamp((rvj - mod.mu[j]) / Math.max(1e-6, mod.sd[j]), -3.5, 3.5);
       var cLog = mod.w_log[j] * z;
       var cRet = mod.w_ret[j] * z;
       zLog += cLog;
@@ -723,8 +741,10 @@
 
     var zLog = mod.b_log, expC = mod.b_ret, z60 = mod.b_60, exp60 = mod.b_r60;
     var contribs = [];
-    for (var j = 0; j < mod.features.length; j++) {
-      var z = clamp((rawVec[j] - mod.mu[j]) / Math.max(1e-6, mod.sd[j]), -3.5, 3.5);
+    var nF = Math.min(mod.features.length, rawVec.length, mod.mu.length, mod.sd.length, mod.w_log.length);
+    for (var j = 0; j < nF; j++) {
+      var rvj = isFinite(rawVec[j]) ? rawVec[j] : mod.mu[j];
+      var z = clamp((rvj - mod.mu[j]) / Math.max(1e-6, mod.sd[j]), -3.5, 3.5);
       var cLog = mod.w_log[j] * z;
       zLog += cLog;
       expC += mod.w_ret[j] * z;
@@ -1320,41 +1340,62 @@
     // Progressive Render 1: Paint Daily K-Line + 20D Model the instant Daily arrives (~250ms!)
     Promise.all([pDaily, pQuote]).then(function (arr) {
       if (mySeq !== reqSeq) return;
-      var dBars = arr[0], q = arr[1];
-      state.quote = q;
-      if (q && q.name) sym.name = q.name;
-      else if (dBars && dBars.name) sym.name = dBars.name;
-      mergeQuoteIntoDaily(dBars, q);
-      state.dailyBars = dBars;
-      state.lastDailyEval = dBars ? evaluateDaily20D(dBars, state.lastIntraEval) : null;
-      if (dBars && state.lastDailyEval) {
-        renderDailyChart();
-        renderDailySignalPanel();
-      } else {
-        document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
+      try {
+        var dBars = arr[0], q = arr[1];
+        state.quote = q;
+        if (q && q.name) sym.name = q.name;
+        else if (dBars && dBars.name) sym.name = dBars.name;
+        mergeQuoteIntoDaily(dBars, q);
+        state.dailyBars = dBars;
+        state.lastDailyEval = dBars ? evaluateDaily20D(dBars, state.lastIntraEval) : null;
+        if (dBars && state.lastDailyEval) {
+          renderDailyChart();
+          renderDailySignalPanel();
+        } else {
+          document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
+        }
+        renderResonanceBanner();
+      } catch (err) {
+        console.error('[Radar] Daily render error:', err);
+        document.getElementById('dailySignalPanel').innerHTML = '日 K 渲染异常：' + (err && err.message ? err.message : String(err));
+        try { renderResonanceBanner(); } catch (e2) {}
       }
-      renderResonanceBanner();
+    }).catch(function (err) {
+      if (mySeq !== reqSeq) return;
+      console.error('[Radar] Daily fetch error:', err);
+      document.getElementById('dailySignalPanel').innerHTML = '日 K 拉取异常，请点击「刷新」重试。';
+      try { renderResonanceBanner(); } catch (e2) {}
     });
 
     // Progressive Render 2: Paint Intraday Tape + Fusion Model the instant Intraday arrives!
     Promise.all([pIntra, pDaily]).then(function (arr) {
       if (mySeq !== reqSeq) return;
-      var sess = enrichIntraSession(arr[0], sym, arr[1]);
-      if (sess && sess.name && !state.quote) sym.name = sess.name;
-      state.intraSess = sess;
-      state.scrubIdx = sess ? (sess.t.length - 1) : null;
-      if (sess) {
-        updateScrubAndRedraw();
-      } else {
-        state.lastIntraEval = null;
-        document.getElementById('intraSignalPanel').innerHTML = '暂未获取到该标的日内分时数据（可能为休市或非交易标的）。';
-        renderResonanceBanner();
+      try {
+        var sess = enrichIntraSession(arr[0], sym, arr[1]);
+        if (sess && sess.name && !state.quote) sym.name = sess.name;
+        state.intraSess = sess;
+        state.scrubIdx = sess ? (sess.t.length - 1) : null;
+        if (sess) {
+          updateScrubAndRedraw();
+        } else {
+          state.lastIntraEval = null;
+          document.getElementById('intraSignalPanel').innerHTML = '暂未获取到该标的日内分时数据（可能为休市或非交易标的）。';
+          renderResonanceBanner();
+        }
+        TICKER_CACHE[sym.code] = {
+          ts: Date.now(), name: sym.name,
+          quote: state.quote, dailyBars: state.dailyBars, intraSess: state.intraSess
+        };
+      } catch (err) {
+        console.error('[Radar] Intraday render error:', err);
+        document.getElementById('intraSignalPanel').innerHTML = '日内分时渲染异常：' + (err && err.message ? err.message : String(err));
+        try { renderResonanceBanner(); } catch (e2) {}
       }
-      // Save to 3-min instant-switch cache once both streams complete
-      TICKER_CACHE[sym.code] = {
-        ts: Date.now(), name: sym.name,
-        quote: state.quote, dailyBars: state.dailyBars, intraSess: state.intraSess
-      };
+    }).catch(function (err) {
+      if (mySeq !== reqSeq) return;
+      console.error('[Radar] Intraday fetch error:', err);
+      document.getElementById('intraSignalPanel').innerHTML = '日内分时拉取异常，请点击「刷新」重试。';
+      try { renderResonanceBanner(); } catch (e2) {}
     });
   }
 
@@ -1446,7 +1487,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=2'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
