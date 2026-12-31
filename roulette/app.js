@@ -1,9 +1,9 @@
 (function () {
   'use strict';
 
-  var state = { events: [], round: null, revealed: false, sellNewsCnt: 0 };
+  var PRE = 60, FWD = 20;
+  var state = { events: [], stocks: {}, round: null, revealed: false, sellNewsCnt: 0, ind: { ma: true, boll: true, amt: true, macd: true } };
 
-  function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
   function upDown() {
     var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
     return mode === 'cn' ? { up: '#c8322b', dn: '#1f8a5f' } : { up: '#12874a', dn: '#c8362b' };
@@ -15,9 +15,41 @@
   }
   function fmtSgn(v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
 
+  function findDateIdx(dates, targetDt) {
+    var lo = 0, hi = dates.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (dates[mid] < targetDt) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
   function pickRound() {
     if (!state.events.length) return;
-    state.round = state.events[Math.floor(Math.random() * state.events.length)];
+    var ev = state.events[Math.floor(Math.random() * state.events.length)];
+    var st = state.stocks[ev.c];
+    var t0 = ev.t0;
+    var base = st.c[t0]; // Normalize T0 = 100
+    var ohlc = [], closes = [], amts = [], vols = [], dts = [];
+    for (var j = t0 - PRE; j <= t0 + FWD; j++) {
+      ohlc.push([+(st.o[j] / base * 100).toFixed(2), +(st.c[j] / base * 100).toFixed(2), +(st.l[j] / base * 100).toFixed(2), +(st.h[j] / base * 100).toFixed(2)]);
+      closes.push(+(st.c[j] / base * 100).toFixed(2));
+      vols.push(st.v[j] || 0);
+      amts.push(Math.round(st.c[j] * (st.v[j] || 0)));
+      dts.push(st.d[j]);
+    }
+    var preC = closes.slice(0, PRE + 1);
+    var r3mPre = (closes[PRE] / closes[0] - 1) * 100;
+    var r5dFwd = (closes[PRE + 5] / closes[PRE] - 1) * 100;
+    var r20dFwd = (closes[PRE + FWD] / closes[PRE] - 1) * 100;
+    var imp1w = ev.iv * Math.sqrt(5 / 252) * 0.8;
+
+    state.round = Object.assign({}, ev, {
+      dts: dts, ohlc: ohlc, closes: closes, amts: amts,
+      r3mPre: r3mPre, r5dFwd: r5dFwd, r20dFwd: r20dFwd, imp1w: imp1w,
+      rsi14: WBCoach.rsi(preC, 14), vr: WBCoach.volRatio(vols, PRE)
+    });
     state.revealed = false;
     renderRound();
   }
@@ -25,58 +57,39 @@
   function renderRound() {
     var r = state.round;
     if (!r) return;
-    var ud = upDown(), dark = isDark();
-    var ink = dark ? '#cbd5e1' : '#334155', split = dark ? 'rgba(148,163,184,0.16)' : '#eef2f7';
+    var ud = upDown();
     document.getElementById('roundTitle').textContent = state.revealed
-      ? ('财报揭晓：' + r.n + ' (' + r.c + ') ' + r.p + ' · 财报周真实涨跌 ' + fmtSgn(r.r1w))
-      : ('匿名财报前夕 [' + r.m + ' · ' + (r.s || '综合') + '] · 下注财报公布后 5 个交易日反应');
+      ? ('财报揭晓：' + r.n + ' (' + r.c + ') ' + r.p + ' · 财报后 5 日真实涨跌 ' + fmtSgn(r.r5dFwd))
+      : ('匿名财报前夕 [' + r.m + ' · ' + (r.s || '综合') + '] · 观察前 60 日 K 线与期权隐含振幅，下注公告后 5 日反应');
 
-    var imp1w = r.iv * Math.sqrt(5 / 252) * 0.8;
     var clues = [
-      { l: '财报前 1 周抢跑', v: fmtSgn(r.pre1w), s: r.pre1w > 4 ? '⚠ 资金已提前抢跑' : (r.pre1w < -4 ? '财报前情绪偏悲观' : '财报前走势平稳'), col: r.pre1w >= 0 ? ud.up : ud.dn },
-      { l: '前 2 周路径位置', v: fmtSgn(-r.path[0]), s: 'T-2W 至公告前累计涨跌' },
-      { l: '期权隐含周振幅', v: '±' + imp1w.toFixed(1) + '%', s: '30D IV ' + r.iv.toFixed(0) + '% (5Y分位 ' + r.iv_p5y.toFixed(0) + '%)' },
+      { l: '财报前 60D (3M) 涨跌', v: fmtSgn(r.r3mPre), s: r.r3mPre > 15 ? '⚠ 提前大幅抢跑' : (r.r3mPre < -15 ? '预期已显著下杀' : '前期走势平稳'), col: r.r3mPre >= 0 ? ud.up : ud.dn },
+      { l: '财报前 1 周抢跑', v: fmtSgn(r.pre1w), s: r.pre1w > 4 ? '短线博弈资金拥挤' : '短线筹码温和' },
+      { l: '期权隐含周振幅', v: '±' + r.imp1w.toFixed(1) + '%', s: '30D IV ' + r.iv.toFixed(0) + '% (5Y分位 ' + r.iv_p5y.toFixed(0) + '%)' },
+      { l: '14D RSI / 5D量比', v: (r.rsi14 !== null ? r.rsi14.toFixed(1) : '—') + ' / ' + (r.vr !== null ? r.vr.toFixed(2) + 'x' : '—'), s: '财报前量价动量状态' },
       { l: '空头拥挤度 SI%', v: r.si !== null ? r.si.toFixed(1) + '%' : '—', s: r.si > 8 ? '高空头易触发逼空' : '空头水平温和' },
-      { l: '当季 EPS 同比', v: state.revealed ? fmtSgn(r.yoy) : '🔒 揭晓后公布', s: state.revealed ? ('SUE 惊喜度 ' + (r.sue !== null ? r.sue.toFixed(2) : '—')) : '下注前未知业绩结果' },
-      { l: '历史财报均幅', v: '±' + r.histAvg.toFixed(1) + '%', s: '该股历次财报平均波动' }
+      { l: '当季 EPS 同比', v: state.revealed ? fmtSgn(r.yoy) : '🔒 揭晓后公布', s: state.revealed ? ('财报后 20D 漂移 ' + fmtSgn(r.r20dFwd)) : '下注前未知业绩结果' }
     ];
     document.getElementById('clueGrid').innerHTML = clues.map(function (c) {
       return '<div class="clue"><div class="kl">' + c.l + '</div><div class="kv"' + (c.col ? ' style="color:' + c.col + '"' : '') + '>' + c.v + '</div><div class="ks">' + c.s + '</div></div>';
     }).join('');
 
-    // path: [T-2W, T-1W, T0(0), T+1W, T+2W, T+3W, T+4W]
-    var xLbls = ['T-2W', 'T-1W', 'T0 财报日', 'T+1W', 'T+2W', 'T+3W', 'T+4W'];
-    var prePath = r.path.slice(0, 3).concat([null, null, null, null]);
-    var fwdPath = [null, null, 0].concat(r.path.slice(3));
-
-    var series = [{
-      name: '财报前走势 (%)', type: 'line', data: prePath, symbolSize: 7,
-      lineStyle: { width: 2.8, color: dark ? '#f8fafc' : '#0f172a' }, itemStyle: { color: dark ? '#f8fafc' : '#0f172a' },
-      markLine: {
-        silent: true, symbol: 'none',
-        data: [
-          { xAxis: 2, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '财报公告日 T0', color: '#3b82f6', fontSize: 10.5 } },
-          { yAxis: +imp1w.toFixed(2), lineStyle: { type: 'dotted', color: '#d97706', width: 1.4 }, label: { formatter: '+隐含 ' + imp1w.toFixed(1) + '%', color: '#d97706', fontSize: 10 } },
-          { yAxis: -imp1w.toFixed(2), lineStyle: { type: 'dotted', color: '#d97706', width: 1.4 }, label: { formatter: '-隐含 ' + imp1w.toFixed(1) + '%', color: '#d97706', fontSize: 10 } }
-        ]
-      }
-    }];
-    if (state.revealed) {
-      var fCol = r.r1w >= 0 ? ud.up : ud.dn;
-      series.push({ name: '财报后真实漂移 (1W ' + fmtSgn(r.r1w) + ')', type: 'line', data: fwdPath, symbolSize: 8, lineStyle: { width: 3.2, color: fCol }, itemStyle: { color: fCol }, areaStyle: { color: r.r1w >= 0 ? 'rgba(18,135,74,0.12)' : 'rgba(200,50,43,0.12)' } });
-    }
+    var visN = state.revealed ? PRE + FWD + 1 : PRE + 1;
+    var xLbls = r.dts.map(function (d, i) { return state.revealed ? d.slice(2) : (i < PRE ? ('T-' + (PRE - i) + 'D') : (i === PRE ? 'T0 财报日' : ('T+' + (i - PRE) + 'D'))); });
+    var ohlcVis = r.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
+    var amtVis = r.amts.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
+    var markLines = [
+      { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '财报公告日 T0', color: '#3b82f6', fontSize: 10.5 } },
+      { yAxis: +(100 + r.imp1w).toFixed(2), lineStyle: { type: 'dotted', color: '#d97706', width: 1.4 }, label: { formatter: '+隐含 ' + (100 + r.imp1w).toFixed(1), color: '#d97706', fontSize: 10 } },
+      { yAxis: +(100 - r.imp1w).toFixed(2), lineStyle: { type: 'dotted', color: '#d97706', width: 1.4 }, label: { formatter: '-隐含 ' + (100 - r.imp1w).toFixed(1), color: '#d97706', fontSize: 10 } }
+    ];
 
     var ch = getChart('chartRoul');
     if (ch) {
-      ch.setOption({
-        backgroundColor: 'transparent',
-        legend: { top: 0, textStyle: { color: ink, fontSize: 11 } },
-        tooltip: { trigger: 'axis' },
-        grid: { left: 48, right: 24, top: 38, bottom: 28 },
-        xAxis: { type: 'category', data: xLbls, axisLabel: { color: ink, fontSize: 11 } },
-        yAxis: { type: 'value', scale: true, axisLabel: { color: ink, fontSize: 10.5, formatter: '{value}%' }, splitLine: { lineStyle: { color: split } } },
-        series: series
-      }, true);
+      ch.setOption(WBCoach.buildCandleOption({
+        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind,
+        markLines: markLines, yName: 'T0=100', zoomStart: state.revealed ? 15 : 20
+      }), true);
     }
 
     document.getElementById('btnUp').disabled = state.revealed;
@@ -90,31 +103,29 @@
     if (state.revealed || !state.round) return;
     var r = state.round;
     state.revealed = true;
-    var truth = r.r1w > 3 ? 'UP' : (r.r1w < -3 ? 'DN' : 'MID');
+    var truth = r.r5dFwd > 3 ? 'UP' : (r.r5dFwd < -3 ? 'DN' : 'MID');
     var win = bet === truth;
-    var sellNews = (r.yoy > 10 && r.r1w < -3);
+    var sellNews = (r.yoy > 10 && r.r5dFwd < -3);
     if (sellNews) state.sellNewsCnt++;
-    var score = win ? 1 : ((bet === 'MID' && Math.abs(r.r1w) < 6) ? 0.5 : 0.1);
-    var eloRes = WBGame.recordResult({ gameId: 'roulette', win: win, score: score, pnl: bet === 'UP' ? r.r1w : (bet === 'DN' ? -r.r1w : 0) });
+    var score = win ? 1 : ((bet === 'MID' && Math.abs(r.r5dFwd) < 6) ? 0.5 : 0.1);
+    var eloRes = WBGame.recordResult({ gameId: 'roulette', win: win, score: score, pnl: bet === 'UP' ? r.r5dFwd : (bet === 'DN' ? -r.r5dFwd : 0) });
 
     WBCoach.renderCoach('coachBox', {
       win: win,
-      verdict: (win ? '✅ 精准预判财报反应！' : '❌ 踩中财报反直觉陷阱！') + ' ' + r.n + ' (' + r.c + ') 财报周 ' + fmtSgn(r.r1w),
-      eloDelta: eloRes.delta,
-      eloNow: eloRes.elo,
-      tierName: eloRes.tier.name,
-      desCode: r.c,
-      summary: r.n + ' 于 ' + r.d + ' 发布 ' + r.p + ' 财报，EPS 同比 ' + fmtSgn(r.yoy) + '，但财报周股价录得 <b>' + fmtSgn(r.r1w) + '</b>，后续 1M 漂移 ' + fmtSgn(r.r1m) + '。' + (sellNews ? '这是典型的「业绩正增长但利好出尽见光死」案例！' : ''),
+      verdict: (win ? '✅ 精准预判财报反应！' : '❌ 踩中财报反直觉陷阱！') + ' ' + r.n + ' (' + r.c + ') 公告后 5D ' + fmtSgn(r.r5dFwd),
+      eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.c,
+      summary: r.n + ' 于 ' + r.d + ' 发布 ' + r.p + ' 财报，EPS 同比 ' + fmtSgn(r.yoy) + '，公告后 5 交易日录得 <b>' + fmtSgn(r.r5dFwd) + '</b>，后续 20D 漂移 <b>' + fmtSgn(r.r20dFwd) + '</b>。' + (sellNews ? '这是典型的「业绩正增长但利好出尽见光死」！' : ''),
       logic: [
-        '<b>预期差 &gt; 绝对增速</b>：财报涨跌取决于「实际 vs 隐含预期」，而非同比正负；若财报前 1 周已大幅抢跑（本次 ' + fmtSgn(r.pre1w) + '），利好大概率已提前计价。',
-        '<b>隐波陷阱（IV Crush）</b>：当前 30D IV 分位为 ' + r.iv_p5y.toFixed(0) + '%，高 IV 时单边赌财报极易遭遇波动率塌缩，需结合橙色 ±隐含振幅通道评估盈亏比。',
-        '<b>顺势吃 PEAD 漂移</b>：专业买方往往不在公告前赌方向，而是等 T0 跳空后顺着盈利超预期方向吃 T+1W 至 T+4W 的盈余漂移（本次 1M ' + fmtSgn(r.r1m) + '）。'
+        '<b>预期差 &gt; 绝对业绩</b>：前 3M 已涨跌 ' + fmtSgn(r.r3mPre) + '、前 1W 抢跑 ' + fmtSgn(r.pre1w) + '；当财报前日 K 已紧贴 BOLL 上轨且 MACD 顶背离时，业绩只要不够惊艳就极易遭遇兑现砸盘。',
+        '<b>放量跳空缺口确认（PEAD）</b>：观察 T0 之后日 K 是否出现放巨量（成交额 2 倍以上）的跳空缺口且 3 日不回补，这是机构大资金重新定价的最强信号。',
+        '<b>期权定价锚</b>：橙色 ±隐含振幅走廊代表期权市场定价的波动边界，价格突破该走廊才说明业绩真正超出了市场一致性预期。'
       ],
       indicators: [
-        '<b>蓝色 T0 竖线</b>：财报公告分界线，对比 T-2W 抢跑幅度与 T+1W 实际反应。',
-        '<b>橙色 ±隐含振幅走廊</b>：期权市场定价的 1 周盈亏平衡带，突破走廊才代表真正超预期冲击。',
-        '<b>T+1W → T+4W 延续线</b>：验证机构资金是否在财报后持续调仓（PEAD 效应）。'
-      ]
+        '<b>日 K 跳空缺口 + 成交额柱</b>：分辨“真业绩重估（巨量不补缺）”与“假冲高见光死（放量长上影）”。',
+        '<b>BOLL 上下轨 + MACD</b>：定位财报前股价是否已提前超买透支。',
+        '<b>橙色 ±隐含振幅走廊</b>：期权交易台定价的 5 日盈亏平衡带。'
+      ],
+      empirical: WBCoach.EMPIRICAL.ern_pead
     });
 
     renderRound();
@@ -125,7 +136,7 @@
     var acc = WBGame.loadAccount();
     var g = acc.byGame.roulette || { rounds: 0, wins: 0, eloDelta: 0 };
     var kpis = [
-      { l: '真实财报事件池', v: state.events.length + ' 宗', s: '含完整 T-2W~T+4W 路径' },
+      { l: '日 K 财报事件池', v: state.events.length + ' 宗', s: '精确对齐公告日日 K' },
       { l: '轮盘累计战绩', v: g.rounds + ' 局', s: '命中率 ' + (g.rounds ? (g.wins / g.rounds * 100).toFixed(0) + '%' : '—') },
       { l: '本项 ELO 贡献', v: (g.eloDelta >= 0 ? '+' : '') + g.eloDelta, s: '全站 ELO ' + acc.elo, col: g.eloDelta >= 0 ? '#12874a' : '#c8322b' },
       { l: '遭遇「见光死」', v: state.sellNewsCnt + ' 次', s: '业绩涨但股价大跌案例' }
@@ -140,40 +151,48 @@
     document.getElementById('btnMid').onclick = function () { submit('MID'); };
     document.getElementById('btnDn').onclick = function () { submit('DN'); };
     document.getElementById('btnNext').onclick = pickRound;
+    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound);
     window.addEventListener('desk-theme-change', renderRound);
     window.addEventListener('desk-updown-change', renderRound);
     window.addEventListener('wbgame-account-change', renderStats);
 
     Promise.all([
+      WBGame.fetchAllDaily(),
       WBGame.fetchToolsJSON('ovdv/data/ovdv_snapshot.json'),
       WBGame.fetchToolsJSON('ern/data/ern_US.json'),
       WBGame.fetchToolsJSON('ern/data/ern_HK.json'),
       WBGame.fetchToolsJSON('si/data/si_snapshot.json').catch(function () { return { items: [] }; })
     ]).then(function (res) {
-      var ov = res[0], eUS = res[1], eHK = res[2], siMap = {};
-      (res[3].items || []).forEach(function (x) { siMap[x.c] = x.si_pct; });
+      var daily = res[0], ov = res[1], eUS = res[2], eHK = res[3], siMap = {};
+      state.stocks = daily.stocks || {};
+      (res[4].items || []).forEach(function (x) { siMap[x.c] = x.si_pct; });
       var ernMap = {};
       Object.keys(eUS).forEach(function (k) { ernMap[k] = eUS[k]; });
       Object.keys(eHK).forEach(function (k) { ernMap[k] = eHK[k]; });
+      var ovMap = {};
+      (ov.items || []).forEach(function (x) { ovMap[x.c] = x; });
 
       var evs = [];
-      (ov.items || []).forEach(function (it) {
-        var rows = (ernMap[it.c] || []).filter(function (r) {
-          return r && typeof r.r1w === 'number' && Array.isArray(r.path) && r.path.length === 7 && r.path.every(function (v) { return typeof v === 'number' && isFinite(v); });
-        });
-        if (rows.length < 4 || !it.iv) return;
-        var histAvg = rows.reduce(function (a, b) { return a + Math.abs(b.r1w); }, 0) / rows.length;
-        var nm = (window.WBUtils && WBUtils.toSimp) ? WBUtils.toSimp(it.n) : it.n;
-        rows.slice(-4).forEach(function (r) {
-          evs.push({
-            c: it.c, n: nm, m: it.m, s: it.s, iv: it.iv, iv_p5y: it.iv_p5y || 50,
-            si: siMap[it.c] !== undefined ? siMap[it.c] : null,
-            histAvg: histAvg, p: r.p, d: r.d, r1w: r.r1w, r1m: r.r1m, pre1w: r.pre1w || 0, yoy: r.yoy, sue: r.sue, path: r.path
-          });
+      (daily.index.items || []).forEach(function (it) {
+        var st = state.stocks[it.c];
+        var rows = ernMap[it.c];
+        var ovi = ovMap[it.c];
+        if (!st || !rows || !ovi || !ovi.iv) return;
+        rows.forEach(function (r) {
+          if (!r || !r.d) return;
+          var t0 = findDateIdx(st.d, r.d);
+          if (t0 >= PRE + 10 && t0 + FWD < st.d.length - 1) {
+            evs.push({
+              c: it.c, n: it.n, m: it.m, s: it.s, t0: t0, d: r.d, p: r.p,
+              iv: ovi.iv, iv_p5y: ovi.iv_p5y || 50,
+              si: siMap[it.c] !== undefined ? siMap[it.c] : null,
+              pre1w: r.pre1w || 0, yoy: r.yoy
+            });
+          }
         });
       });
       state.events = evs;
-      document.getElementById('asof').textContent = evs.length + ' 宗真实财报样本';
+      document.getElementById('asof').textContent = evs.length + ' 宗对齐日 K 的真实财报样本';
       renderStats();
       pickRound();
     }).catch(function (err) {

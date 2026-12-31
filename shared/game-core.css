@@ -60,7 +60,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.6 -apple-syste
 .coach-elo{font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:rgba(43,95,138,.12);color:var(--blue)}
 .coach-elo.up{background:rgba(18,135,74,.14);color:#12874a}
 .coach-elo.dn{background:rgba(200,50,43,.14);color:#c8322b}
-.coach-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.coach-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:900px){.coach-grid{grid-template-columns:1fr}}
 .coach-box{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px;min-width:0}
 .coach-box h4{margin:0 0 5px;font-size:12px;font-weight:700;color:var(--blue);letter-spacing:.2px}

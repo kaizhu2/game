@@ -24,7 +24,7 @@
 <header>
   <div class="hd">
     <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>二选一生死擂台 (Pair Battle)</span></a>
-    <nav><a class="on" href="index.html">03 · 同行业盲选 PK</a></nav>
+    <nav><a class="on" href="index.html">03 · 同行业日 K 盲选 PK</a></nav>
     <div class="asof" id="asof">加载中…</div>
   </div>
 </header>
@@ -34,11 +34,24 @@
 
   <div class="sec-card">
     <div class="sec-hd">
-      <h2 id="roundTitle">正在匹配同行业双雄对决…</h2>
-      <span class="sec-sub">同一历史时点，盲选未来 6 个月（+26W）谁跑赢谁，测出你是基本面派还是动量派</span>
+      <h2 id="roundTitle">正在匹配同行业双雄日 K 对决…</h2>
+      <span class="sec-sub">同一历史时点，对比两只同业标的 120 交易日日 K 蜡烛图 + 基本面体检卡，盲选未来 120 交易日（~6M）谁跑赢谁</span>
     </div>
 
     <div class="grid-2" id="battleCards"></div>
+
+    <div class="ind-bar" id="indBar"></div>
+
+    <div class="grid-2">
+      <div>
+        <div style="font-size:12.5px;font-weight:700;color:#12874a;margin-bottom:4px" id="titleA">标的 A · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD</div>
+        <div id="chartPairA" class="chart-main"></div>
+      </div>
+      <div>
+        <div style="font-size:12.5px;font-weight:700;color:#2b5f8a;margin-bottom:4px" id="titleB">标的 B · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD</div>
+        <div id="chartPairB" class="chart-main"></div>
+      </div>
+    </div>
 
     <div class="act-bar">
       <button id="btnPickA" class="act-btn long" type="button">🅰 选标的 A 跑赢 B</button>
@@ -46,7 +59,6 @@
       <button id="btnNext" class="act-btn next" type="button" style="display:none">下一场对决 →</button>
     </div>
 
-    <div id="chartPair" class="chart-main" style="margin-top:14px"></div>
     <div id="coachBox" style="display:none"></div>
   </div>
 </div>

@@ -137,7 +137,8 @@
         '<b>日 K 蜡烛图 + 成交量柱</b>：细看 T0 附近是否出现「放量长下影 / 缩量二次探底不破前低」。',
         '<b>紫线 MA20 + 蓝虚线 MA60</b>：下跌趋势扭转的右侧确认信号。',
         '<b>橙色成本线 (' + r.t0Norm + ')</b>：衡量左侧抄底的水下煎熬期。'
-      ]
+      ],
+      empirical: WBCoach.EMPIRICAL.crash_right
     });
 
     renderRound();

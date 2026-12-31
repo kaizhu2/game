@@ -144,8 +144,9 @@
       indicators: [
         '<b>日 K 蜡烛图 + 下方成交量柱</b>：支持鼠标滚轮放大细看跳空缺口、长下影锤子线与吞没形态。',
         '<b>紫线 MA20 / 蓝虚线 MA60</b>：中短期趋势分水岭，均线多头发散往往对应主升浪。',
-        '<b>灰色布林带 ±2σ + 14D RSI (' + (r.rsi14 || '—') + ')</b>：识别日线级超买/超卖与缩口变盘。'
-      ]
+        '<b>BOLL ±2σ + MACD + 14D RSI (' + (r.rsi14 || '—') + ')</b>：多指标共振过滤单一信号假突破。'
+      ],
+      empirical: (r.rsi14 !== null && r.rsi14 < 35) ? WBCoach.EMPIRICAL.boll_oversold : (bullStack ? WBCoach.EMPIRICAL.bull_ma_macd : WBCoach.EMPIRICAL.bear_ma_macd)
     });
 
     renderRound();
