@@ -63,17 +63,8 @@
   }
 
   function ensureShardsFor(mkt) {
-    if (mkt !== 'ALL') return loadShard(mkt);
-    // Progressive fast-first-paint: load smallest shard (A) immediately (~320KB), then warm HK & US in background!
-    var order = ['A', 'HK', 'US'];
-    var loaded = order.filter(function (m) { return !!state.shards[m]; });
-    if (loaded.length === 3) return Promise.resolve();
-    var first = order.find(function (m) { return !state.shards[m]; }) || 'A';
-    return loadShard(first).then(function () {
-      setTimeout(function () {
-        order.forEach(function (m) { if (!state.shards[m]) loadShard(m).catch(function () {}); });
-      }, 350);
-    });
+    var list = mkt === 'ALL' ? ['US', 'HK', 'A'] : [mkt];
+    return Promise.all(list.map(loadShard));
   }
 
   // Strictly causal intraday indicators (0..limit)
@@ -111,10 +102,11 @@
     var sliceC = c.slice(0, hiLim + 1);
     var sliceH = h.slice(0, hiLim + 1);
     var sliceL = l.slice(0, hiLim + 1);
+    var sliceOhlc = sliceC.map(function (_, idx) { return [o[idx], sliceC[idx], sliceL[idx], sliceH[idx]]; });
     var ema9Raw = WBCoach.ema(sliceC, 9);
     var ema21Raw = WBCoach.ema(sliceC, 21);
     var rsiRaw = WBCoach.rsiSeries(sliceC, 14);
-    var atrRaw = WBCoach.atrSeries(sliceH, sliceL, sliceC, 14);
+    var atrRaw = WBCoach.atrSeries(sliceOhlc, 14);
 
     var ema9 = new Array(n).fill(null);
     var ema21 = new Array(n).fill(null);

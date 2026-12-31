@@ -279,33 +279,17 @@
   }
   function fetchAllDaily() {
     if (CACHE['d:ALL']) return CACHE['d:ALL'];
-    var stocks = {};
-    var idxP = fetchDailyJSON('daily_index.json');
-    var shards = ['daily_HK.json', 'daily_A.json', 'daily_US.json'];
-    var shardPs = shards.map(function (fn) {
-      return fetchDailyJSON(fn).then(function (sh) {
+    var p = Promise.all([
+      fetchDailyJSON('daily_index.json'),
+      fetchDailyJSON('daily_US.json'),
+      fetchDailyJSON('daily_HK.json'),
+      fetchDailyJSON('daily_A.json')
+    ]).then(function (res) {
+      var stocks = {};
+      [res[1], res[2], res[3]].forEach(function (sh) {
         var st = (sh && sh.stocks) || {};
         Object.keys(st).forEach(function (k) { stocks[k] = st[k]; });
-        try { window.dispatchEvent(new CustomEvent('wbgame-daily-shard', { detail: fn })); } catch (e) {}
-        return sh;
-      }).catch(function () { return null; });
-    });
-    // Resolve immediately once daily_index + the FIRST fastest shard arrive (~3x faster first paint!),
-    // while the other 2 shards silently finish populating `stocks` in the background.
-    var firstShardP = new Promise(function (resolve) {
-      var done = false;
-      var rem = shardPs.length;
-      shardPs.forEach(function (sp) {
-        sp.then(function (sh) {
-          rem -= 1;
-          if (!done && (sh || rem <= 0)) {
-            done = true;
-            resolve(sh);
-          }
-        });
       });
-    });
-    var p = Promise.all([idxP, firstShardP]).then(function (res) {
       return { index: res[0], stocks: stocks };
     });
     CACHE['d:ALL'] = p;

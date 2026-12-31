@@ -320,19 +320,22 @@
     }).catch(function () { return null; });
   }
 
-  // Real-time Intraday Minute Tape (ZERO unconditional 1.2MB local shard download! Uses 15KB intraday_profiles.json):
-  //   A/HK: Tencent minute/query (2.4s) -> Eastmoney trends2 (2.4s) -> Local shard fallback
-  //   US  : Parallel race Eastmoney trends2 [primary + secondary] (2.4s) -> Local shard fallback
+  // Real-time Intraday Minute Tape (100% Tencent CORS:* across ALL 3 markets — ZERO Eastmoney ERR_EMPTY_RESPONSE!):
+  //   A/HK: https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=<tx>
+  //   US  : https://web.ifzq.gtimg.cn/appstock/app/UsMinute/query?code=<tx>
+  //   Fallback: local ../data/intraday_{US,HK,A}.json (only if Tencent returns empty)
   function fetchLiveIntraday(sym) {
-    function parseTxMin(tx) {
-      var url = 'https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=' + encodeURIComponent(tx);
-      return fetchWithTimeout(url, 2400).then(function (j) {
+    function parseTxMin(tx, isUs) {
+      var ep = isUs ? 'UsMinute/query' : 'minute/query';
+      var url = 'https://web.ifzq.gtimg.cn/appstock/app/' + ep + '?code=' + encodeURIComponent(tx);
+      return fetchWithTimeout(url, 3200).then(function (j) {
         var box = j && j.data && j.data[tx];
         var arr = box && box.data && box.data.data;
         if (!Array.isArray(arr) || arr.length < 15) return null;
         var dtRaw = (box.data && box.data.date) || '';
         var dstr = dtRaw.length === 8 ? (dtRaw.slice(0, 4) + '-' + dtRaw.slice(4, 6) + '-' + dtRaw.slice(6, 8)) : '';
         var pc = box.qt && box.qt[tx] ? parseFloat(box.qt[tx][4]) : null;
+        var nm = box.qt && box.qt[tx] ? box.qt[tx][1] : '';
         var mins = [];
         var prevCumV = 0;
         for (var i = 0; i < arr.length; i++) {
@@ -347,40 +350,18 @@
         }
         if (mins.length < 15) return null;
         var res = resample1mTo5m(mins);
-        return { d: dstr, pc: pc, t: res.t, o: res.o, h: res.h, l: res.l, c: res.c, v: res.v, source: '腾讯实时分时 (1m→5m)' };
+        return { d: dstr, pc: isFinite(pc) && pc > 0 ? pc : null, name: nm, t: res.t, o: res.o, h: res.h, l: res.l, c: res.c, v: res.v, source: '腾讯实时分时 (1m→5m)' };
       }).catch(function () { return null; });
     }
 
-    function oneEmTrends(em) {
-      var url = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=' + encodeURIComponent(em) +
-        '&fields1=f1,f2,f3,f4,f5,f6,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1';
-      return fetchWithTimeout(url, 2600).then(function (j) {
-        var d = j && j.data;
-        var tr = d && d.trends;
-        if (!Array.isArray(tr) || tr.length < 15) return null;
-        var pc = parseFloat(d.preClose);
-        var dstr = tr[0].slice(0, 10);
-        var mins = [];
-        for (var i = 0; i < tr.length; i++) {
-          var p = tr[i].split(',');
-          var hm = (p[0].split(' ')[1] || '').slice(0, 5);
-          var op = parseFloat(p[1]), cl = parseFloat(p[2]), hi = parseFloat(p[3]), lo = parseFloat(p[4]), vl = parseFloat(p[5]) || 0;
-          if (!isFinite(cl) || cl <= 0) continue;
-          mins.push({ hm: hm, o: op, h: hi, l: lo, c: cl, v: vl });
-        }
-        if (mins.length < 15) return null;
-        var res = resample1mTo5m(mins);
-        return { d: dstr, pc: isFinite(pc) && pc > 0 ? pc : null, t: res.t, o: res.o, h: res.h, l: res.l, c: res.c, v: res.v, source: '东财实时分时 (1m→5m)', name: d.name };
-      }).catch(function () { return null; });
-    }
-
-    var liveP = (sym.mkt === 'US')
-      ? oneEmTrends(sym.emCands[0]).then(function (r) { return r || raceFirstValid(sym.emCands.slice(1).map(oneEmTrends)); })
-      : parseTxMin(sym.txCands[0]).then(function (r) { return r || oneEmTrends(sym.emCands[0]); });
+    var isUs = sym.mkt === 'US';
+    var liveP = parseTxMin(sym.txCands[0], isUs).then(function (r) {
+      if (r || sym.txCands.length <= 1) return r;
+      return raceFirstValid(sym.txCands.slice(1).map(function (tx) { return parseTxMin(tx, isUs); }));
+    });
 
     return liveP.then(function (sess) {
       if (sess) return sess;
-      // Only download local intraday shard when live intraday truly unavailable!
       return fetchLocalIntraFallback(sym).then(function (loc) {
         if (!loc || !loc.sessions || !loc.sessions.length) return null;
         var ls = loc.sessions[loc.sessions.length - 1];
@@ -478,11 +459,12 @@
     var boll = WBCoach.bollinger(c, 20, 2);
     var rsi = WBCoach.rsiSeries(c, 14);
     var macd = WBCoach.macd(c);
-    var atr = WBCoach.atrSeries(h, l, c, 14);
+    var atrOhlc = c.map(function (_, idx) { return [o[idx], c[idx], l[idx], h[idx]]; });
+    var atr = WBCoach.atrSeries(atrOhlc, 14);
     var obv = WBCoach.obvSeries(c, v);
 
     var px = c[i], m20 = ma20[i], m60 = ma60[i];
-    var bUp = boll.upper[i], bDn = boll.lower[i];
+    var bUp = boll.up[i], bDn = boll.dn[i];
     var rsiV = rsi[i] !== null ? rsi[i] : 50;
     var atrV = atr[i] || (px * 0.025);
     var atrPct = atrV / px * 100;
@@ -625,7 +607,8 @@
     var e9 = WBCoach.ema(c, 9);
     var e21 = WBCoach.ema(c, 21);
     var rsi5 = WBCoach.rsiSeries(c, 14);
-    var atr5 = WBCoach.atrSeries(h, l, c, 14);
+    var atr5Ohlc = c.map(function (_, idx) { return [o[idx], c[idx], l[idx], h[idx]]; });
+    var atr5 = WBCoach.atrSeries(atr5Ohlc, 14);
 
     // Compute strictly PIT features at lim
     var px = c[lim], vw0 = vwap[lim], sd0 = sd[lim] || 0;
@@ -810,7 +793,7 @@
     var n = bars.c.length, st = Math.max(0, n - 120);
     var dts = bars.d.slice(st), o = bars.o.slice(st), h = bars.h.slice(st), l = bars.l.slice(st), c = bars.c.slice(st), v = bars.v.slice(st);
     var m5 = dE.ma5.slice(st), m20 = dE.ma20.slice(st), m60 = dE.ma60.slice(st);
-    var bUp = dE.boll.upper.slice(st), bDn = dE.boll.lower.slice(st);
+    var bUp = dE.boll.up.slice(st), bDn = dE.boll.dn.slice(st);
     var dif = dE.macd.dif.slice(st), dea = dE.macd.dea.slice(st), hist = dE.macd.hist.slice(st);
     var rsi = dE.rsi.slice(st);
 
@@ -933,8 +916,8 @@
       : '<div class="combo-chip">当前未命中极端单条规则组合，以 10 因子综合 OOS 校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
-    var bUpLast = dE.boll.upper[dE.boll.upper.length - 1];
-    var bDnLast = dE.boll.lower[dE.boll.lower.length - 1];
+    var bUpLast = dE.boll.up[dE.boll.up.length - 1];
+    var bDnLast = dE.boll.dn[dE.boll.dn.length - 1];
 
     el.innerHTML =
       '<div class="sig-top">' +
