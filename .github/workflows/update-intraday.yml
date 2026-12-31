@@ -1,0 +1,65 @@
+name: Update Intraday 5m Tape Shards (Game)
+
+on:
+  schedule:
+    # Twice weekly Tue & Sat 07:17 BJT (Mon & Fri 23:17 UTC)
+    - cron: '17 23 * * 1,5'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-intraday
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python & Node
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build 60D 5-minute intraday shards & live empirical benchmarks
+        run: |
+          python3 scripts/build_intraday_data.py
+          python3 scripts/l1_governance.py
+          python3 scripts/audit_site_parity.py
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/intraday_*.json shared/l1-governance.json updates.json
+          if git diff --cached --quiet; then
+            echo "No intraday data changes"
+            exit 0
+          fi
+          git commit -m "data(game-intraday): refresh 60D 5m tape & empirical stats $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M')"
+          pushed=0
+          for i in 1 2 3; do
+            git fetch origin main --depth=50
+            if ! git rebase --autostash -X theirs origin/main; then
+              git rebase --abort 2>/dev/null || true
+              sleep $((5 * i))
+              continue
+            fi
+            if git push origin HEAD:main; then
+              pushed=1
+              break
+            fi
+            sleep $((5 * i))
+          done
+          if [ "$pushed" -ne 1 ]; then
+            echo "Push failed after retries"
+            exit 1
+          fi

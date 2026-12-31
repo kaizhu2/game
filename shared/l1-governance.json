@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31 19:42",
+  "updated_at": "2026-12-31 20:30",
   "schema_version": "1.1",
   "health": {
     "quiz": {
@@ -56,6 +56,13 @@
       "status": "ok",
       "cadence": "weekly",
       "updated_at": "2026-12-31 16:16",
+      "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
+    },
+    "intraday": {
+      "title": "分时博弈实验室",
+      "status": "ok",
+      "cadence": "weekly",
+      "updated_at": "2026-12-31 20:27",
       "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
     }
   }

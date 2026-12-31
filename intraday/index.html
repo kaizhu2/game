@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分时博弈实验室 (INTRADAY) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>分时博弈实验室</span></a>
+    <nav><a class="on" href="index.html">09 · 日内分时 &amp; 微观结构教学</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="ctrl-card">
+    <div class="ctrl-top">
+      <span class="ctrl-lbl">市场池</span>
+      <div class="pill-bar" id="mktBar">
+        <button class="pill on" data-m="ALL" type="button">全三地</button>
+        <button class="pill" data-m="US" type="button">美股 US</button>
+        <button class="pill" data-m="HK" type="button">港股 HK</button>
+        <button class="pill" data-m="A" type="button">A 股</button>
+      </div>
+      <span class="ctrl-lbl" style="margin-left:6px">预测窗口</span>
+      <div class="pill-bar" id="hzBar">
+        <button class="pill on" data-h="close" type="button">至收盘 (推荐)</button>
+        <button class="pill" data-h="60m" type="button">未来 60 分钟</button>
+      </div>
+      <span class="ctrl-lbl" style="margin-left:6px">图表模式</span>
+      <div class="pill-bar" id="modeBar">
+        <button class="pill on" data-v="tape" type="button">📈 分时均价线</button>
+        <button class="pill" data-v="candle" type="button">🕯 5m K 线</button>
+      </div>
+      <span class="ctrl-lbl" style="margin-left:6px">专项情景 (PIT)</span>
+      <div class="pill-bar" id="scenBar">
+        <button class="pill on" data-s="all" type="button">随机全场景</button>
+        <button class="pill" data-s="gap" type="button">跳空攻防</button>
+        <button class="pill" data-s="orb" type="button">ORB 突破/陷阱</button>
+        <button class="pill" data-s="ext" type="button">趋势与极值</button>
+      </div>
+    </div>
+    <div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink3)">
+      <span>真实 60 日 5 分钟级行情 · 右侧留白为未揭晓盘面 · 零未来函数泄露</span>
+      <span>快捷键：1 做多 · 2 观望 · 3 做空 · V 切换分时/5mK线 · Space 下一题</span>
+    </div>
+  </div>
+
+  <div class="kpi-grid" id="statKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">加载真实 5 分钟日内题库中…</h2>
+      <span class="sec-sub" id="roundSub">叠加 VWAP 均价、±1σ/±2σ 波动通道、ORB-30m 开盘区间、U 型时段量能基线与 5m Wilder RSI(14)</span>
+    </div>
+    <div class="clue-grid" id="clueGrid"></div>
+    <div class="ind-bar" id="indBar"></div>
+    <div id="chartIntraday" class="chart-main" style="height:520px"></div>
+    <div class="act-bar">
+      <button id="btnLong" class="act-btn long" type="button">📈 做多看涨 (1)</button>
+      <button id="btnFlat" class="act-btn flat" type="button">⏸ 观望空仓 (2)</button>
+      <button id="btnShort" class="act-btn short" type="button">📉 做空看跌 (3)</button>
+      <button id="btnNext" class="act-btn next" type="button" style="display:none">下一题 → (Space)</button>
+    </div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="sec-card" style="margin-bottom:0">
+      <div class="sec-hd">
+        <h2>个人 ELO 积分成长曲线</h2>
+        <span class="sec-sub" id="styleDiag">完成 3 题自动生成日内盘感诊断</span>
+      </div>
+      <div id="chartEq" class="chart-sub"></div>
+    </div>
+    <div class="sec-card" style="margin-bottom:0">
+      <div class="sec-hd">
+        <h2>日内复盘记录</h2>
+        <span class="sec-sub">点击行可跳转 tools/des 查看全景研报</span>
+      </div>
+      <div class="tbl-wrap">
+        <table id="histTable">
+          <thead><tr><th>#</th><th>真实标的</th><th>日期 · T0</th><th>窗口</th><th>操作</th><th>真实涨跌</th><th>盈亏</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -876,14 +876,14 @@
     var eloTxt = 'ELO ' + (cfg.eloDelta >= 0 ? '+' : '') + cfg.eloDelta + ' → ' + cfg.eloNow + ' (' + cfg.tierName + ')';
     var linkHtml = cfg.desCode ? '<a class="coach-link" href="https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(cfg.desCode) + '" target="_blank" rel="noopener">去 DES 看完整研报 →</a>' : '';
 
-    var poHtml = '';
-    if (cfg.setup && cfg.userDir !== undefined) {
+    var poHtml = cfg.poHtml || '';
+    if (!poHtml && cfg.setup && cfg.userDir !== undefined) {
       var po = diagnoseProcessOutcome(cfg.userDir, cfg.setup, cfg.win);
       poHtml = '<div class="po-banner ' + po.cls + '"><b>' + po.tag + '</b><span>' + po.msg + '</span></div>';
     }
 
-    var fwdHtml = '';
-    if (cfg.setup && cfg.setup.fwd) {
+    var fwdHtml = cfg.pathHtml || '';
+    if (!fwdHtml && cfg.setup && cfg.setup.fwd) {
       var f = cfg.setup.fwd;
       var stopNote = f.stopHitLong !== null
         ? ('若设 2×ATR 多头止损（' + cfg.setup.stopLong + '），将在 <b>T+' + f.stopHitLong + '日</b>触发风控离场')
@@ -898,23 +898,25 @@
     var logicHtml = Array.isArray(cfg.logic)
       ? '<ul>' + cfg.logic.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'
       : '<p>' + cfg.logic + '</p>';
-    var indHtml = cfg.setup
+    var indHtml = cfg.indHtml || (cfg.setup
       ? renderSetupTableHtml(cfg.setup)
       : (Array.isArray(cfg.indicators)
           ? '<ul>' + cfg.indicators.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'
-          : '<p>' + (cfg.indicators || '') + '</p>');
+          : '<p>' + (cfg.indicators || '') + '</p>'));
 
     var hz = cfg.horizonDays || 60;
     var emp = cfg.empirical || (cfg.setup && getEmpirical(cfg.setup.empKey, hz)) || EMPIRICAL.bull_ma_macd;
-    var baseLine = hz <= 30 ? BASE_20D : BASE_60D;
+    var baseLine = cfg.baseLine || (hz <= 30 ? BASE_20D : BASE_60D);
+    var empStatLbl = cfg.empStatLabel || '5Y 实证分布';
     var empHtml = '<ul>' +
       '<li><b>核心识别框架</b>：' + emp.name + '</li>' +
-      '<li><b>5Y 实证分布</b>：' + emp.stat + '</li>' +
+      '<li><b>' + empStatLbl + '</b>：' + emp.stat + '</li>' +
       '<li><b>适用与失效边界</b>：' + emp.fit + '</li>' +
       (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + baseLine + '</li>' : '') +
     '</ul>';
 
-    var indBoxTitle = cfg.setup ? '📐 T0 五维技术指标体检（客观事实）' : '📐 图表辅助线与核心指标';
+    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 五维技术指标体检（客观事实）' : '📐 图表辅助线与核心指标');
+    var empBoxTitle = cfg.empTitle || '📊 5Y 真实大样本实证对照';
 
     el.className = cls;
     el.innerHTML =
@@ -929,7 +931,7 @@
         '<div class="coach-box"><h4>🎯 本局真相与路径复盘</h4><p>' + cfg.summary + '</p></div>' +
         '<div class="coach-box"><h4>' + indBoxTitle + '</h4>' + indHtml + '</div>' +
         '<div class="coach-box"><h4>🧠 专业买方分析与避坑要点</h4>' + logicHtml + '</div>' +
-        '<div class="coach-box"><h4>📊 5Y 真实大样本实证对照</h4>' + empHtml + '</div>' +
+        '<div class="coach-box"><h4>' + empBoxTitle + '</h4>' + empHtml + '</div>' +
       '</div>';
   }
 

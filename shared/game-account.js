@@ -178,7 +178,7 @@
       rd.readAsText(f);
     };
     document.getElementById('wbAccReset').onclick = function () {
-      if (!confirm('确认重置个人 ELO 积分、6 维技能掌握度与全部 8 个游戏战绩？')) return;
+      if (!confirm('确认重置个人 ELO 积分、6 维技能掌握度与全部 9 个游戏战绩？')) return;
       save(defaultAccount());
       refreshModal();
     };
@@ -191,7 +191,7 @@
     var pct = next ? Math.max(0, Math.min(100, Math.round((acc.elo - tier.min) / Math.max(1, next.min - tier.min) * 100))) : 100;
     var wr = acc.rounds ? (acc.wins / acc.rounds * 100).toFixed(1) + '%' : '—';
     document.getElementById('wbAccNick').value = acc.nickname;
-    var gNames = { quiz: '蒙眼日K线', knife: '接飞刀', pair: '二选一擂台', roulette: '财报轮盘', sprint: '60秒牛熊', diamond: '钻石手', wordle: '财务破案', draft: '风格选秀' };
+    var gNames = { quiz: '蒙眼日K线', knife: '接飞刀', pair: '二选一擂台', roulette: '财报轮盘', sprint: '60秒牛熊', diamond: '钻石手', wordle: '财务破案', draft: '风格选秀', intraday: '分时博弈' };
     var rows = Object.keys(gNames).map(function (k) {
       var g = acc.byGame[k] || { rounds: 0, wins: 0, eloDelta: 0 };
       var gwr = g.rounds ? (g.wins / g.rounds * 100).toFixed(0) + '%' : '—';

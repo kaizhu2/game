@@ -16,6 +16,7 @@ MODULE_SPECS = {
     "diamond": {"title": "钻石手 vs 纸手测试", "cadence": "weekly", "paths": ["data/daily_index.json"]},
     "wordle": {"title": "财务破案 Stock Wordle", "cadence": "weekly", "paths": ["data/daily_index.json"]},
     "draft": {"title": "风格轮动选秀", "cadence": "weekly", "paths": ["data/daily_index.json"]},
+    "intraday": {"title": "分时博弈实验室", "cadence": "weekly", "paths": ["data/intraday_index.json"]},
 }
 
 
