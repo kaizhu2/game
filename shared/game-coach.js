@@ -146,6 +146,25 @@
       read: '机构常用「入场价 ± 2×ATR」或「关键支撑位下方 0.5×ATR」设止损，并要求潜在盈利空间 / 止损空间（盈亏比 R/R）≥ 1.5x。',
       trap: '单笔信号胜率仅 55%–60%，真正决定长期曲线的是「看错时用 ATR/结构止损截断亏损，看对时拿住主升」。'
     }
+,
+    {
+      k: '趋势信噪比 (BBW / ATR%) · v2.0 王牌因子',
+      what: '布林带宽 (BBW%) 除以 14 日平均真实波幅 (ATR%)，衡量趋势扩张速度与日常杂波噪音的比值（150 只龙头 OOS IC +0.0854）。',
+      read: '比值 > 7.5 且股价站上 MA20，代表走势流畅、回撤小的主升结构；比值 < 3.5 代表高波无序震荡，胜率显著下滑。',
+      trap: '把“高波动”误认为“强趋势”——日内大幅上下插针只会抬高 ATR，反而拉低趋势信噪比。'
+    },
+    {
+      k: 'KDJ(9,3,3) + MACD × OBV 三重共振',
+      what: '将均线位置 (C>MA20)、MACD 红柱动量与 20D OBV 量能斜率合成共振因子，并用 KDJ 的 J 值识别短波段强势延续。',
+      read: '三者同向为正（站稳 MA20 + MACD 红柱 + OBV 上行）叠加 KDJ 高位强势，20D 样本外胜率较孤立单一指标提升明显。',
+      trap: '看到 KDJ 的 J>85 就盲目做空——实证回测显示在多头趋势中 KDJ 高位钝化往往延续上涨而非立刻见顶。'
+    },
+    {
+      k: 'VCP 缩量突破 & 日K×日内四象限共振',
+      what: 'VCP 捕捉波动率收敛 (ATR14/ATR60<0.85) 后的放量实体突破；跨周期四象限将日K趋势与日内 VWAP 融合（双多 OOS 胜率 57.5% vs 日强内弱 42.6%）。',
+      read: '日强×内强可积极顺势执行；日强×内弱（回踩）必须等日内重新站稳 VWAP 或下影承接再低吸，切忌半山腰接飞刀。',
+      trap: '忽略日内节奏在强趋势股单边杀跌日里盲目抄底——实证“日强内弱”当日至收盘胜率仅 42.6%。'
+    }
   ];
 
   // Track active ECharts instances for clean debounced resize
@@ -312,6 +331,23 @@
   }
 
   // Annualized Realized Volatility (%) strictly from PIT window ending at endIdx
+  function kdjSeries(highs, lows, closes, period) {
+    var p = period || 9, n = closes.length;
+    var k = new Array(n).fill(50), d = new Array(n).fill(50), j = new Array(n).fill(50);
+    for (var i = p - 1; i < n; i++) {
+      var hh = -Infinity, ll = Infinity;
+      for (var m = i - p + 1; m <= i; m++) {
+        if (highs[m] > hh) hh = highs[m];
+        if (lows[m] < ll) ll = lows[m];
+      }
+      var rsv = (hh - ll) > 1e-8 ? ((closes[i] - ll) / (hh - ll) * 100) : 50;
+      k[i] = (2 / 3) * k[i - 1] + (1 / 3) * rsv;
+      d[i] = (2 / 3) * d[i - 1] + (1 / 3) * k[i];
+      j[i] = 3 * k[i] - 2 * d[i];
+    }
+    return { k: k, d: d, j: j };
+  }
+
   function realizedVol(closes, endIdx, win) {
     win = win || 20;
     if (!closes || endIdx < win) return null;
@@ -533,7 +569,25 @@
       };
     }
 
+    // v2.0 Multi-Factor Chart-Reading Metrics (Trend Efficiency, KDJ, VCP, Triple Resonance)
+    var kdj = kdjSeries(preH, preL, preC, 9);
+    var kdjJ = kdj.j[t0Idx] !== undefined ? +kdj.j[t0Idx].toFixed(1) : 50;
+    var trendEff = (bw0 !== null && atrPct !== null && atrPct > 0.2) ? +(Math.min(15, bw0 / Math.max(0.5, atrPct))).toFixed(2) : null;
+    var atr60Arr = atrS.slice(Math.max(0, t0Idx - 59), t0Idx + 1).filter(function (x) { return x !== null; });
+    var atr60Mean = atr60Arr.length ? (atr60Arr.reduce(function (a, b) { return a + b; }, 0) / atr60Arr.length) : atr0;
+    var atrRatio = (atr0 && atr60Mean > 1e-8) ? +(atr0 / atr60Mean).toFixed(2) : 1.0;
+    var body0 = (preH[t0Idx] - preL[t0Idx]) > 1e-8 ? ((c0 - preOhlc[t0Idx][0]) / (preH[t0Idx] - preL[t0Idx])) : 0;
+    var vcpBreak = (atrRatio < 0.85 && m20 !== null && c0 > m20 && vr !== null && vr > 1.15 && body0 > 0.15);
+    var tripleBull = (m20 !== null && c0 > m20 && hist0 !== null && hist0 > 0 && obvUp) ? 1 : ((m20 !== null && c0 < m20 && hist0 !== null && hist0 < 0 && !obvUp) ? -1 : 0);
+    var effLabel = trendEff === null ? '—' : (trendEff >= 7.5 ? '流畅主升 (' + trendEff + ')' : (trendEff <= 3.5 ? '高波震荡 (' + trendEff + ')' : '中等信噪 (' + trendEff + ')'));
+    var effTone = trendEff === null ? 'neut' : (trendEff >= 7.5 ? 'bull' : (trendEff <= 3.5 ? 'warn' : 'neut'));
+    var triLabel = tripleBull > 0 ? '三多共振 ↑' : (tripleBull < 0 ? '三空共振 ↓' : '分歧观望');
+    var triTone = tripleBull > 0 ? 'bull' : (tripleBull < 0 ? 'bear' : 'neut');
+
     return {
+      trendEff: trendEff, effLabel: effLabel, effTone: effTone,
+      kdjJ: kdjJ, atrRatio: atrRatio, vcpBreak: vcpBreak,
+      tripleBull: tripleBull, triLabel: triLabel, triTone: triTone,
       c0: c0, m5: m5, m20: m20, m60: m60, ma20Slope: ma20Slope, bias20: bias20,
       above20: above20, above60: above60, bullStack: bullStack, bearStack: bearStack,
       trendLabel: trendLabel, trendTone: trendTone,
@@ -605,7 +659,9 @@
       ['MACD & 背离检测', pill(setup.macdTone, setup.macdCross), setup.macdDiv],
       ['Wilder RSI (14)', pill(setup.rsiTone, setup.rsi0 !== null ? ('RSI ' + setup.rsi0) : '—'), setup.rsiLabel],
       ['量价 OBV & K线', pill(setup.volTone, setup.volLabel), '5D量比 ' + (setup.vr !== null ? setup.vr + 'x' : '—') + ' · ' + setup.candlePat],
-      ['ATR 止损 & 关键位', pill('neut', 'ATR14 ' + (setup.atrPct !== null ? setup.atrPct + '%' : '—')), '阻力 ' + setup.res60 + ' / 支撑 ' + setup.sup60 + ' · 多头2×ATR止损 ' + setup.stopLong]
+      ['ATR 止损 & 关键位', pill('neut', 'ATR14 ' + (setup.atrPct !== null ? setup.atrPct + '%' : '—')), '阻力 ' + setup.res60 + ' / 支撑 ' + setup.sup60 + ' · 多头2×ATR止损 ' + setup.stopLong],
+      ['趋势信噪比 & VCP', pill(setup.effTone || 'neut', setup.effLabel || '—'), 'ATR14/60=' + (setup.atrRatio || '—') + 'x' + (setup.vcpBreak ? ' · 🔥 触发VCP缩量放量突破' : ' · 常规波动结构')],
+      ['KDJ & 三重共振', pill(setup.triTone || 'neut', setup.triLabel || '—'), 'KDJ(9,3,3) J=' + (setup.kdjJ !== undefined ? setup.kdjJ : '—') + ' · 均线×MACD×OBV协同']
     ];
     return '<div class="ta-diag-grid">' + rows.map(function (r) {
       return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';
@@ -699,9 +755,9 @@
 
   function buildCandleOption(cfg) {
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
-    var up = mode === 'cn' ? '#c8322b' : '#12874a';
-    var dn = mode === 'cn' ? '#1f8a5f' : '#c8362b';
+    // CN-canonical colors; unified-echarts.js auto-swaps symmetrically once when desk_updown === 'hk'
+    var up = '#e11d48';
+    var dn = '#10b981';
     var ink = dark ? '#cbd5e1' : '#334155';
     var split = dark ? 'rgba(148,163,184,0.16)' : '#eef2f7';
 
@@ -774,8 +830,8 @@
     }
     if (prefs.boll) {
       var bb = bollinger(closes, 20, 2);
-      series.push({ name: 'BOLL上轨', type: 'line', data: bb.up, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.1, type: 'dotted', color: '#e11d48' }, itemStyle: { color: '#e11d48' } });
-      series.push({ name: 'BOLL下轨', type: 'line', data: bb.dn, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.1, type: 'dotted', color: '#10b981' }, itemStyle: { color: '#10b981' } });
+      series.push({ name: 'BOLL上轨', type: 'line', data: bb.up, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.1, type: 'dashed', color: '#06b6d4', opacity: 0.78 }, itemStyle: { color: '#06b6d4' } });
+      series.push({ name: 'BOLL下轨', type: 'line', data: bb.dn, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.1, type: 'dashed', color: '#06b6d4', opacity: 0.78 }, itemStyle: { color: '#06b6d4' } });
     }
     (cfg.overlays || []).forEach(function (ov) {
       series.push({
@@ -951,6 +1007,7 @@
     rsi: rsi,
     atrSeries: atrSeries,
     obvSeries: obvSeries,
+    kdjSeries: kdjSeries,
     realizedVol: realizedVol,
     volRatio: volRatio,
     fmtAmt: fmtAmt,

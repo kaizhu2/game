@@ -34,6 +34,8 @@
     var cs = document.documentElement.getAttribute('data-colorscheme') || 'hk';
     return cs === 'cn' ? { up: '#e11d48', dn: '#12874a' } : { up: '#12874a', dn: '#e11d48' };
   }
+  // ECharts options use CN-canonical colors; unified-echarts.js auto-swaps once for HK mode
+  function chartUpDown() { return { up: '#e11d48', dn: '#10b981' }; }
   function fmtSgn(v, dec, suf) {
     if (v === null || v === undefined || !isFinite(v)) return '—';
     return (v >= 0 ? '+' : '') + Number(v).toFixed(dec) + (suf || '');

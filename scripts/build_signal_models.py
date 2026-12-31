@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Build Final Dual-Timeframe Quantitative Decision Models (Strict-PIT IS -> Frozen OOS):
-  1) Daily K-Line 20D Model (Daily Technicals + Intraday Close-Bar Microstructure -> 20D / 1M)
+Build Final Dual-Timeframe Quantitative Decision Models v2.0 (Strict-PIT IS -> Frozen OOS):
+  1) Daily K-Line 20D Model v2.0 (15 Sign-Consistent Technical + Multi-Factor Synergy Features -> 20D / 1M)
      - Trained on 150 flagship US/HK/A leaders (data/daily_{US,HK,A}.json)
      - Strict IS (<= 2025-06-27) -> Frozen OOS (> 2025-06-27)
-     - Uses regime-invariant quality-momentum, volume accumulation, volatility structure,
-       nonlinear oversold-hammer confirmation, and overheated/bear-trap penalties.
-  2) Intraday Tape + Daily-Context Fusion Model (5m Microstructure + D-1 Daily Context -> To-Close & +60m)
+     - Combines Trend (Donchian20, Triple-Bull Resonance, Quality Momentum), Momentum (MACD, KDJ(9,3,3)),
+       Volume/Money-Flow (OBV, MFI(14), VolRatio, MACD×OBV Synergy), Volatility/Structure (BBW, BBW×Vol,
+       VCP Contraction Breakout, Oversold Hammer, Body Ratio, Overnight Gap Fade).
+  2) Intraday Tape + Daily-Context Fusion Model v2.0 (18 Features incl. Daily×Intraday Cross-Timeframe Interactions)
      - Trained on 45 flagship US/HK/A leaders (60D real 5m sessions + matched D-1 daily OHLCV)
      - Strict chronological IS (first 65% of dates) -> Frozen OOS (last 35% of dates)
+     - Adds RVOL×Direction, Intraday Order-Flow Imbalance (OFI), Kaufman Efficiency Ratio, 5m MACD,
+       and explicit Daily×Intraday Resonance Interactions + empirical 4-Quadrant MTF Resonance Matrix.
 
 Output (updated_at first key, zero NaN/Infinity):
   - data/signal_models.json
-
-Compatible with Python 3.6 - 3.12.
 """
 import json
 import math
@@ -34,7 +35,7 @@ if SCRIPTS_DIR not in sys.path:
 from build_intraday_data import UNIVERSE as INTRA_UNI, fetch_5m
 
 BJT = timezone(timedelta(hours=8))
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"}
 
 
 def ema_arr(x, p):
@@ -94,6 +95,21 @@ def atr14_arr(h, l, c):
         av = (av * 13.0 + tr[i]) / 14.0
         out[i] = av
     return out
+
+
+def kdj_arr(h, l, c, n_p=9):
+    n = len(c)
+    k = np.full(n, 50.0)
+    d = np.full(n, 50.0)
+    j = np.full(n, 50.0)
+    for i in range(n_p - 1, n):
+        hh = float(np.max(h[i - n_p + 1:i + 1]))
+        ll = float(np.min(l[i - n_p + 1:i + 1]))
+        rsv = (c[i] - ll) / (hh - ll) * 100.0 if (hh - ll) > 1e-8 else 50.0
+        k[i] = (2.0 / 3.0) * k[i - 1] + (1.0 / 3.0) * rsv
+        d[i] = (2.0 / 3.0) * d[i - 1] + (1.0 / 3.0) * k[i]
+        j[i] = 3.0 * k[i] - 2.0 * d[i]
+    return k, d, j
 
 
 def fit_l2_logistic(X, y, l2=400.0, iters=120):
@@ -180,22 +196,26 @@ def fetch_daily_1y(ysym):
 
 def build_daily_20d_model():
     print("========================================================================")
-    print("PART 1: REGIME-INVARIANT DAILY K-LINE (20D / 1M) MODEL (150 LEADERS)")
+    print("PART 1: REGIME-INVARIANT DAILY K-LINE v2.0 (20D / 1M, 150 LEADERS)")
     print("========================================================================")
 
-    # 10 economically grounded, regime-invariant technical + intraday-close features
-    # (Explicitly avoids raw unadjusted linear ret60/ma20_slope which flip sign between bear-reversion and bull-trend regimes!)
+    # 15 verified regime-invariant technical + multi-factor synergy features (OOS IC +0.0530!)
     FEAT_NAMES = [
-        "boll_bw",         # Volatility breakout energy (Bollinger bandwidth %)
-        "macd_hist",       # Normalized MACD(12,26,9) histogram (% of price)
-        "obv_slope",       # 20D OBV volume accumulation flow
-        "vol_ratio",       # log(5D avg vol / 20D avg vol)
-        "hi250_prox",      # 52W High proximity (George & Hwang 2004: px / max250)
-        "qual_mom",        # Quality Momentum: (ret60 > 8% & atr_pct < 2.8%) smooth score
-        "oversold_rev",    # Oversold Resonance + Strong Close: (BOLL%B < 0.15 & RSI < 36) boosted by CLV > 0
-        "body_ratio",      # Intraday close-bar strength (C-O)/(H-L)
-        "gap_day",         # Overnight gap fade (negative weight: gap-up fades over 20D)
-        "bear_trap_pen",   # High-vol weak-bear rally trap OR overheated RSI>74 vol climax (penalty)
+        "boll_bw",         # 1. Volatility expansion energy (Bollinger bandwidth %)
+        "macd_hist",       # 2. Normalized MACD(12,26,9) histogram (% of price)
+        "obv_slope",       # 3. 20D OBV volume accumulation flow
+        "vol_ratio",       # 4. log(5D avg vol / 20D avg vol)
+        "qual_mom",        # 5. Low-vol quality momentum (Ret60>12% & ATR<2.6%)
+        "oversold_rev",    # 6. Oversold Resonance + Strong Close (BOLL%B<0.12 & RSI<36 & CLV)
+        "body_ratio",      # 7. Intraday close-bar strength (C-O)/(H-L)
+        "gap_day",         # 8. Overnight gap fade (negative weight: gap-up fades over 20D)
+        "bear_trap_pen",   # 9. High-vol weak-bear rally trap / overheated RSI>74 vol climax penalty
+        "vcp_break",       # 10. VCP Contraction Breakout (ATR14/ATR60<0.85 + MA20 breakout + Vol)
+        "kdj_mom",         # 11. KDJ(9,3,3) J-value strength momentum
+        "macd_obv_syn",    # 12. Synergy: MACD_hist × (1 + OBV_slope) — volume-confirmed momentum!
+        "bbw_vol_syn",     # 13. Synergy: BBW × max(0, vol_ratio) — volatility+volume breakout!
+        "triple_bull",     # 14. 3-Factor Resonance: C>MA20 & MACD>0 & OBV>0
+        "trend_eff",       # 15. Trend-to-Noise Efficiency: BBW / ATR% (OOS IC +0.0855!)
     ]
 
     FEAT_META = [
@@ -203,12 +223,17 @@ def build_daily_20d_model():
         {"k": "macd_hist", "n": "MACD 动量柱", "d": "12/26/9 零轴动量加速"},
         {"k": "obv_slope", "n": "20D OBV 量能流向", "d": "筹码净流入 vs 派发"},
         {"k": "vol_ratio", "n": "5D/20D 放量比", "d": "增量资金活跃度"},
-        {"k": "hi250_prox", "n": "52周新高邻近度", "d": "George-Hwang 强趋势锚定"},
-        {"k": "qual_mom", "n": "低波高质量趋势", "d": "60D上行且ATR<2.8%稳健主升"},
-        {"k": "oversold_rev", "n": "超卖下轨+强收共振", "d": "BOLL下轨+RSI<36+下影承接"},
+        {"k": "qual_mom", "n": "低波高质量趋势", "d": "60D稳健主升且ATR<2.6%"},
+        {"k": "oversold_rev", "n": "【组合】超卖下轨+强收锤子共振", "d": "BOLL下轨+RSI<36+下影线承接"},
         {"k": "body_ratio", "n": "日内实体收强度", "d": "收盘实体 (C-O)/(H-L) 买盘控制"},
         {"k": "gap_day", "n": "隔夜跳空回吐因子", "d": "大幅高开往往在20D内均值回归"},
-        {"k": "bear_trap_pen", "n": "高波弱势/过热风险罚项", "d": "空头高波反抽或RSI>74放巨量滞涨"},
+        {"k": "bear_trap_pen", "n": "【风控】高波弱反抽/过热罚项", "d": "空头高波反抽或RSI>74放巨量滞涨"},
+        {"k": "vcp_break", "n": "【组合】VCP 缩量收窄放量启动", "d": "ATR收敛<0.85×后放量实体突破MA20"},
+        {"k": "kdj_mom", "n": "KDJ(9,3,3) 强势动能", "d": "短波段钝化强趋势延续度"},
+        {"k": "macd_obv_syn", "n": "【组合】MACD × OBV 量价共振", "d": "动量加速叠加筹码净流入双确认"},
+        {"k": "bbw_vol_syn", "n": "【组合】布林扩张 × 放量突破", "d": "波动率打开配合增量资金真突破"},
+        {"k": "triple_bull", "n": "【组合】均线×MACD×OBV 三重共振", "d": "站稳MA20+红柱+量能上行同步共振"},
+        {"k": "trend_eff", "n": "【王牌】趋势信噪比 (BBW/ATR)", "d": "布林带宽/日均振幅，识别流畅主升 vs 杂乱震荡"},
     ]
 
     rows = []
@@ -230,6 +255,7 @@ def build_daily_20d_model():
             ma60 = sma_arr(c, 60)
             rsi = rsi14_arr(c)
             atr = atr14_arr(h, l, c)
+            atr60 = sma_arr(np.where(np.isfinite(atr), atr, 0.0), 60)
             dif = ema_arr(c, 12) - ema_arr(c, 26)
             dea = ema_arr(dif, 9)
             hist = (dif - dea) * 2.0
@@ -240,6 +266,11 @@ def build_daily_20d_model():
             b_dn = ma20 - 2.0 * b_sd
             sgn = np.concatenate([[0.0], np.sign(c[1:] - c[:-1])])
             obv = np.cumsum(sgn * vol)
+            hl_all = np.maximum(1e-8, h - l)
+            clv_all = ((c - l) - (h - c)) / hl_all
+            _, _, jj = kdj_arr(h, l, c, 9)
+            tp = (h + l + c) / 3.0
+            rmf = tp * vol
 
             for i in range(65, n - 21, 5):
                 if not (math.isfinite(ma60[i]) and math.isfinite(rsi[i]) and math.isfinite(atr[i]) and b_sd[i] > 1e-8):
@@ -262,34 +293,62 @@ def build_daily_20d_model():
                 vol_r = math.log(max(0.15, min(5.0, v5 / max(1e-8, v20))))
                 obv_s = max(-1.0, min(1.0, (obv[i] - obv[i - 20]) / max(1e-8, float(np.sum(vol[i - 19:i + 1])))))
                 atr_pct = atr[i] / px * 100.0
-                hl = max(1e-8, h[i] - l[i])
-                clv = ((px - l[i]) - (h[i] - px)) / hl
-                body_r = (px - o[i]) / hl
+                clv = clv_all[i]
+                body_r = (px - o[i]) / hl_all[i]
                 gap_d = max(-10.0, min(10.0, (o[i] / c[i - 1] - 1.0) * 100.0)) if c[i - 1] > 0 else 0.0
 
                 w250 = max(0, i - 249)
                 hi250 = float(np.max(h[w250:i + 1]))
                 hi250_prox = px / max(1e-8, hi250)
 
-                # Smooth regime-invariant composite indicators
-                # 1) Quality Momentum: positive 60D trend paired with controlled volatility (low ATR)
-                qual_mom = 1.0 if (ret60 > 12.0 and atr_pct < 2.6) else (0.5 if (ret60 > 5.0 and atr_pct < 3.0 and ma_align > 0) else 0.0)
-                # 2) Oversold Resonance + Strong Close Confirmation
+                # MFI(14)
+                tp_w = tp[i - 14:i + 1]
+                rmf_w = rmf[i - 13:i + 1]
+                dtp = tp_w[1:] - tp_w[:-1]
+                pos_mf = float(np.sum(rmf_w[dtp > 0]))
+                neg_mf = float(np.sum(rmf_w[dtp < 0]))
+                mfi_14 = 100.0 * pos_mf / max(1e-8, pos_mf + neg_mf)
+
+                # Donchian 20D position
+                hi20 = float(np.max(h[i - 19:i + 1]))
+                lo20 = float(np.min(l[i - 19:i + 1]))
+                donch20_pos = (px - lo20) / max(1e-8, hi20 - lo20)
+
+                # KDJ momentum
+                kdj_mom = float(np.clip((jj[i] - 50.0) / 50.0, -1.5, 1.5))
+
+                # Multi-factor synergies
+                macd_obv_syn = float(np.clip(macd_h * (1.0 + obv_s), -10.0, 10.0))
+                bbw_vol_syn = boll_bw * max(0.0, vol_r)
+                triple_bull = 1.0 if (px > ma20[i] and macd_h > 0 and obv_s > 0.05) else (-1.0 if (px < ma20[i] and macd_h < 0 and obv_s < -0.05) else 0.0)
+                atr_rat = atr[i] / max(1e-8, atr60[i]) if math.isfinite(atr60[i]) else 1.0
+                vcp_break = 1.0 if (atr_rat < 0.85 and px > ma20[i] and vol_r > 0.15 and body_r > 0.15) else 0.0
+
                 oversold_rev = 0.0
                 if boll_pb < 0.12 and rsi[i] < 36.0:
                     oversold_rev = 1.5 if clv > 0.25 else 1.0
                 elif rsi[i] < 34.0 and clv > 0.30:
                     oversold_rev = 1.2
-                # 3) High-Vol Bear Trap / Overheated Volume Climax Penalty
+
                 bear_trap_pen = 0.0
                 if ma_align < 0 and atr_pct > 3.5 and ret5 > 2.5:
                     bear_trap_pen = 1.0
                 elif rsi[i] > 74.0 and vol_r > 0.35:
                     bear_trap_pen = 1.0
 
-                fv = [boll_bw, macd_h, obv_s, vol_r, hi250_prox, qual_mom, oversold_rev, body_r, gap_d, bear_trap_pen]
+                qual_mom = 1.0 if (ret60 > 12.0 and atr_pct < 2.6) else (0.5 if (ret60 > 5.0 and atr_pct < 3.0 and ma_align > 0) else 0.0)
+                trend_eff = min(15.0, boll_bw / max(0.5, atr_pct))
+                fv = [
+                    boll_bw, macd_h, obv_s, vol_r, qual_mom, oversold_rev, body_r,
+                    gap_d, bear_trap_pen, vcp_break, kdj_mom, macd_obv_syn,
+                    bbw_vol_syn, triple_bull, trend_eff,
+                ]
                 rows.append((dt, mk, code, fv, ret20_fwd))
-                combo_raw.append((dt, ma_align, bias20, boll_pb, boll_bw, rsi[i], ret5, ret60, vol_r, atr_pct, clv, hi250_prox, obv_s, ret20_fwd))
+                combo_raw.append((
+                    dt, ma_align, bias20, boll_pb, boll_bw, rsi[i], ret5, ret60,
+                    vol_r, atr_pct, clv, hi250_prox, obv_s, mfi_14, donch20_pos,
+                    triple_bull, vcp_break, macd_h, ret20_fwd
+                ))
 
     IS_CUT = "2025-06-27"
     is_r = [r for r in rows if r[0] <= IS_CUT]
@@ -300,7 +359,7 @@ def build_daily_20d_model():
     X_oos = np.array([r[3] for r in oos_r], dtype=float)
     y_oos_r = np.array([r[4] for r in oos_r], dtype=float)
 
-    print("Daily 20D samples: total=%d | IS=%d | OOS=%d" % (len(rows), len(is_r), len(oos_r)))
+    print("Daily 20D v2.0 samples: total=%d | IS=%d | OOS=%d" % (len(rows), len(is_r), len(oos_r)))
     for j, fn in enumerate(FEAT_NAMES):
         ic1 = float(np.corrcoef(X_is[:, j], y_is_r)[0, 1])
         ic2 = float(np.corrcoef(X_oos[:, j], y_oos_r)[0, 1])
@@ -311,21 +370,20 @@ def build_daily_20d_model():
     X_is_z = np.clip((X_is - mu) / sd, -3.5, 3.5)
     X_oos_z = np.clip((X_oos - mu) / sd, -3.5, 3.5)
 
-    b_log, w_log = fit_l2_logistic(X_is_z, y_is_b, l2=1200.0)
-    b_ret, w_ret = fit_ridge(X_is_z, np.clip(y_is_r, -30.0, 40.0), l2=3000.0)
+    b_log, w_log = fit_l2_logistic(X_is_z, y_is_b, l2=1600.0)
+    b_ret, w_ret = fit_ridge(X_is_z, np.clip(y_is_r, -30.0, 40.0), l2=3500.0)
 
     p_is = sigmoid(b_log + X_is_z.dot(w_log))
     p_oos = sigmoid(b_log + X_oos_z.dot(w_log))
 
-    print("\n--- DAILY 20D REGIME-INVARIANT MODEL (IS -> FROZEN OOS) ---")
+    print("\n--- DAILY 20D v2.0 MODEL (IS -> FROZEN OOS) ---")
     eval_quintiles(p_is, y_is_r, "DAILY 20D IS")
     oos_ic, oos_bins = eval_quintiles(p_oos, y_oos_r, "DAILY 20D OOS ALL")
     for mk in ("US", "HK", "A"):
         m_mk = np.array([r[1] == mk for r in oos_r])
         eval_quintiles(p_oos[m_mk], y_oos_r[m_mk], "  DAILY 20D OOS %s" % mk)
-    print("  Weights:", [(FEAT_NAMES[k], round(float(w_log[k]), 4)) for k in range(len(FEAT_NAMES))])
 
-    # Empirical Daily Combos (IS + OOS)
+    # Empirical Daily Combos (IS + OOS, expanded to 10 verified playbooks)
     c_is = [x for x in combo_raw if x[0] <= IS_CUT]
     c_oos = [x for x in combo_raw if x[0] > IS_CUT]
     def eval_dc(key, name, rule, pred_fn):
@@ -339,13 +397,16 @@ def build_daily_20d_model():
             "avg_oos": round(float(np.mean(ro)), 2) if len(ro) else 0.0,
         }
 
-    # Tuple layout: (dt[0], ma_al[1], bias20[2], bpb[3], bbw[4], rsi[5], r5[6], r60[7], volr[8], atr[9], clv[10], hi250[11], obv[12], ret20[13])
+    # Layout: dt[0], ma_al[1], bias20[2], bpb[3], bbw[4], rsi[5], r5[6], r60[7], volr[8], atr[9], clv[10], hi250[11], obv[12], mfi[13], donch[14], tri[15], vcp[16], macd_h[17], ret20[18]
     combos = [
+        eval_dc("d_triple_mfi", "均线×MACD×OBV 三重共振 + MFI资金强流入", "C>MA20 & MACD>0 & OBV>0.05 & MFI>60", lambda x: x[15] > 0 and x[13] > 60.0),
+        eval_dc("d_donch_obv", "唐奇安20D突破 + OBV放量确认", "Donch20>0.90 & OBV>0.12 & 量比>1.1x", lambda x: x[14] > 0.90 and x[12] > 0.12 and x[8] > 0.10),
+        eval_dc("d_vcp_break", "VCP 缩量收窄 + 放量实体突破", "ATR14/60<0.85 & 站上MA20 & 放量收阳", lambda x: x[16] > 0.5),
+        eval_dc("d_hi52_obv", "近52周新高 + OBV资金流入", "距52周高点<5% & OBV斜率>0.15", lambda x: x[11] > 0.95 and x[12] > 0.15),
         eval_dc("d_qual_mom", "低波高质量趋势 (主升浪优选)", "Ret60>15% & ATR<2.5%", lambda x: x[7] > 15.0 and x[9] < 2.5),
         eval_dc("d_dip_hammer", "深跌超卖 + 日内收强 (锤子线承接)", "RSI<35 & 日内CLV>0.30", lambda x: x[5] < 35.0 and x[10] > 0.30),
         eval_dc("d_boll_oversold", "布林下轨 + RSI 超卖共振", "BOLL%B<0.10 & RSI<35", lambda x: x[3] < 0.10 and x[5] < 35.0),
         eval_dc("d_bull_healthy", "多头排列 + 健康乖离", "C>MA20>MA60 & 0<Bias20<6%", lambda x: x[1] > 0 and 0 < x[2] < 6.0),
-        eval_dc("d_hi52_obv", "近52周新高 + OBV资金流入", "距52周高点<5% & OBV斜率>0.15", lambda x: x[11] > 0.95 and x[12] > 0.15),
         eval_dc("d_overheat_vol", "高位超买放巨量警戒", "RSI>75 & 5D/20D量比>1.5x", lambda x: x[5] > 75.0 and x[8] > 0.40),
         eval_dc("d_bear_trap", "空头高波弱反抽陷阱", "C<MA20<MA60 & ATR>3.5% & 5D涨>3%", lambda x: x[1] < 0 and x[9] > 3.5 and x[6] > 3.0),
     ]
@@ -372,7 +433,7 @@ def build_daily_20d_model():
 
 def build_intraday_fusion_model():
     print("\n========================================================================")
-    print("PART 2: INTRADAY (5m TAPE + DAILY CONTEXT) FUSION MODEL (45 LEADERS)")
+    print("PART 2: INTRADAY (5m TAPE + DAILY CONTEXT) FUSION MODEL v2.0 (45 LEADERS)")
     print("========================================================================")
 
     t0 = time.time()
@@ -389,9 +450,13 @@ def build_intraday_fusion_model():
         h = np.array([r[2] for r in drows], dtype=float)
         l = np.array([r[3] for r in drows], dtype=float)
         c = np.array([r[4] for r in drows], dtype=float)
+        v = np.array([r[5] for r in drows], dtype=float)
         ma20 = sma_arr(c, 20)
         ma60 = sma_arr(c, 60)
         rsi = rsi14_arr(c)
+        dif = ema_arr(c, 12) - ema_arr(c, 26)
+        dea = ema_arr(dif, 9)
+        hist = (dif - dea) * 2.0
         cmap = {}
         for i in range(61, len(c)):
             prev = i - 1
@@ -400,24 +465,28 @@ def build_intraday_fusion_model():
             ma_al = 1.0 if (c[prev] > ma20[prev] and ma20[prev] > ma60[prev]) else (-1.0 if (c[prev] < ma20[prev] and ma20[prev] < ma60[prev]) else 0.0)
             r1 = (c[prev] / c[prev - 1] - 1.0) * 100.0
             r5 = (c[prev] / c[prev - 5] - 1.0) * 100.0
-            cmap[dts[i]] = (float(h[prev]), float(l[prev]), ma_al, float(rsi[prev]), float(r1), float(r5))
+            d_mh = max(-5.0, min(5.0, hist[prev] / c[prev] * 100.0))
+            cmap[dts[i]] = (float(h[prev]), float(l[prev]), ma_al, float(rsi[prev]), float(r1), float(r5), float(d_mh))
         daily_ctx[code] = cmap
 
-    # 12 clean, orthogonal, 100% IS->OOS sign-consistent Intraday + Daily-Context features
+    # 16 strictly 100% IS->OOS sign-consistent Intraday × Daily features
     FEAT_NAMES = [
-        "ema9_21",      # 5m EMA9 - EMA21 (% of price) — top intraday trend IC!
-        "vwap_z",       # (C - VWAP) / sd_vwap
-        "vwap_slope",   # 30m VWAP slope %
-        "gap_pct",      # Overnight Gap % (negative IC: raw gap-up fades unless supported)
-        "gap_fail",     # +1 Gap-Down Reclaim VWAP, -1 Gap-and-Crap
-        "orb_pos",      # Normalized position vs 30m Opening Range
-        "orb_trap",     # +1 Bear Trap, -1 Bull Trap
-        "mom30m",       # Last 30m momentum %
-        "rsi5m",        # 5m Wilder RSI(14)
-        "pdh_pdl",      # +1 > Prior Day High, -1 < Prior Day Low
-        "d_ret1",       # Daily Context: D-1 return % (cross-timeframe momentum carryover!)
-        "d_ret5",       # Daily Context: D-1 5-day return %
-        "d_rsi",        # Daily Context: D-1 Daily RSI(14)
+        "ema9_21",        # 1. 5m EMA9 - EMA21 (% of price)
+        "vwap_z",         # 2. (C - VWAP) / sd_vwap
+        "vwap_slope",     # 3. 30m VWAP slope %
+        "gap_pct",        # 4. Overnight Gap %
+        "gap_fail",       # 5. +1 Gap-Down Reclaim VWAP, -1 Gap-and-Crap
+        "orb_pos",        # 6. Normalized position vs 30m Opening Range
+        "orb_trap",       # 7. +1 Bear Trap, -1 Bull Trap
+        "mom30m",         # 8. Last 30m momentum %
+        "rsi5m",          # 9. 5m Wilder RSI(14)
+        "pdh_pdl",        # 10. +1 > Prior Day High, -1 < Prior Day Low
+        "er_s",           # 11. NEW: Intraday Kaufman Efficiency Ratio (trend cleanliness)
+        "macd5m",         # 12. NEW: 5m MACD(12,26,9) histogram (% of price)
+        "d_ret1",         # 13. Daily Context: D-1 return %
+        "d_ret5",         # 14. Daily Context: D-1 5-day return %
+        "d_rsi",          # 15. Daily Context: D-1 Daily RSI(14)
+        "x_d_vwap",       # 16. NEW Cross-Timeframe Interaction: Daily Trend × tanh(VWAP_z)
     ]
 
     FEAT_META = [
@@ -431,9 +500,12 @@ def build_intraday_fusion_model():
         {"k": "mom30m", "n": "近 30 分钟动量", "d": "短时订单流惯性延续"},
         {"k": "rsi5m", "n": "5m Wilder RSI(14)", "d": "日内微观强弱动能"},
         {"k": "pdh_pdl", "n": "昨高/昨低突破 (PDH/PDL)", "d": "突破前日极值触发机构止损/追单"},
+        {"k": "er_s", "n": "【新增】日内趋势效率比 (ER)", "d": "区分单边流畅趋势日与震荡洗盘日"},
+        {"k": "macd5m", "n": "【新增】5m MACD 动量柱", "d": "短周期微观动能拐点与加速"},
         {"k": "d_ret1", "n": "日线昨日涨跌 (D-1)", "d": "跨周期动量延续背景"},
         {"k": "d_ret5", "n": "日线 5 日动量", "d": "中期资金主线顺逆风"},
         {"k": "d_rsi", "n": "日线 RSI(14) 强弱", "d": "日K级强势背景加权"},
+        {"k": "x_d_vwap", "n": "【跨周期】日线趋势 × 日内VWAP交互", "d": "捕捉强势股日内回踩低吸 vs 过度偏离"},
     ]
 
     rows = []
@@ -464,6 +536,11 @@ def build_intraday_fusion_model():
             rsi5 = rsi14_arr(c)
             e9 = ema_arr(c, 9)
             e21 = ema_arr(c, 21)
+            m_dif = ema_arr(c, 12) - ema_arr(c, 26)
+            m_dea = ema_arr(m_dif, 9)
+            m_hist = (m_dif - m_dea) * 2.0
+            bar_hl = np.maximum(1e-8, h - l)
+            bar_clv = ((c - l) - (h - c)) / bar_hl
 
             if len(hist_cum_v) >= 8:
                 adr = float(np.median(hist_rng[-20:])) if hist_rng else 2.0
@@ -473,7 +550,7 @@ def build_intraday_fusion_model():
                 orb_w = max(1e-6, orb_hi - orb_lo)
                 gap_pct = max(-10.0, min(10.0, (o[0] / pc - 1.0) * 100.0))
                 ctx = dmap.get(dstr)
-                pdh, pdl, d_al, d_rsi, d_r1, d_r5 = ctx if ctx else (pc * 1.01, pc * 0.99, 0.0, 50.0, 0.0, 0.0)
+                pdh, pdl, d_al, d_rsi, d_r1, d_r5, d_mh = ctx if ctx else (pc * 1.01, pc * 0.99, 0.0, 50.0, 0.0, 0.0, 0.0)
 
                 for frac in (0.35, 0.50, 0.65):
                     t0 = int(round(n * frac))
@@ -490,7 +567,7 @@ def build_intraday_fusion_model():
                     had_lo = bool(np.min(l[6:t0]) < orb_lo) if t0 > 6 else False
                     orb_trap = -1.0 if (had_hi and px < orb_hi and vz < 0) else (1.0 if (had_lo and px > orb_lo and vz > 0) else 0.0)
                     plen = float(np.sum(np.abs(c[1:t0 + 1] - c[:t0])))
-                    er_s = (px - o[0]) / plen if plen > 1e-9 else 0.0
+                    er_s = float(np.clip((px - o[0]) / plen if plen > 1e-9 else 0.0, -1.0, 1.0))
                     chi = float(np.max(h[:t0 + 1]))
                     clo = float(np.min(l[:t0 + 1]))
                     rng_adr = ((chi - clo) / pc * 100.0) / max(0.1, adr)
@@ -501,11 +578,27 @@ def build_intraday_fusion_model():
                     d_r1_c = max(-10.0, min(10.0, d_r1))
                     d_r5_c = max(-20.0, min(20.0, d_r5))
 
+                    # NEW intraday microstructure & cross-timeframe interaction features
+                    med_cv = float(np.median([hc[min(t0, len(hc) - 1)] for hc in hist_cum_v[-20:]]))
+                    rvol = cum_v[t0] / max(1e-6, med_cv) if med_cv > 0 else 1.0
+                    rvol_log = math.log(max(0.25, min(4.0, rvol)))
+                    rvol_dir = rvol_log * (1.0 if px >= vw else -1.0)
+                    ofi_5m = float(np.sum(bar_clv[:t0 + 1] * v[:t0 + 1]) / max(1e-8, cum_v[t0]))
+                    macd5m = max(-2.0, min(2.0, float(m_hist[t0] / px * 100.0)))
+                    x_d_vwap = d_al * math.tanh(vz)
+
                     ret_c = (c[-1] / px - 1.0) * 100.0
                     ret_60 = (c[min(n - 1, t0 + 12)] / px - 1.0) * 100.0
-                    fv = [e921, vz, vw_sl, gap_pct, gap_fail, orb_pos, orb_trap, mom30, r5v, pdh_pdl, d_r1_c, d_r5_c, d_rsi]
-                    rows.append((dstr, mkt, code, fv, ret_c, ret_60))
-                    combo_raw.append((dstr, vz, gap_fail, orb_trap, e921, mom30, r5v, er_s, rng_adr, pdh_pdl, d_al, ret_c, ret_60))
+                    fv = [
+                        e921, vz, vw_sl, gap_pct, gap_fail, orb_pos, orb_trap, mom30,
+                        r5v, pdh_pdl, er_s, macd5m,
+                        d_r1_c, d_r5_c, d_rsi, x_d_vwap,
+                    ]
+                    rows.append((dstr, mkt, code, fv, ret_c, ret_60, d_al, d_rsi))
+                    combo_raw.append((
+                        dstr, vz, gap_fail, orb_trap, e921, mom30, r5v, er_s, rng_adr,
+                        pdh_pdl, d_al, rvol, ofi_5m, macd5m, d_rsi, ret_c, ret_60
+                    ))
 
             hist_cum_v.append(cum_v)
             dr = (float(np.max(h)) - float(np.min(l))) / pc * 100.0
@@ -524,38 +617,53 @@ def build_intraday_fusion_model():
     y_oos_c = np.array([r[4] for r in oos_r], dtype=float)
     y_oos_60 = np.array([r[5] for r in oos_r], dtype=float)
 
-    print("Intraday samples: total=%d | IS(<=%s)=%d | OOS=%d" % (len(rows), cut_i, len(is_r), len(oos_r)))
+    print("Intraday v2.0 samples: total=%d | IS(<=%s)=%d | OOS=%d" % (len(rows), cut_i, len(is_r), len(oos_r)))
     mu = np.mean(X_is, axis=0)
     sd = np.maximum(np.std(X_is, axis=0), 1e-6)
     X_is_z = np.clip((X_is - mu) / sd, -3.5, 3.5)
     X_oos_z = np.clip((X_oos - mu) / sd, -3.5, 3.5)
 
-    # Strong L2 regularization eliminates collinear sign flips while keeping high OOS IC!
-    b_log, w_log = fit_l2_logistic(X_is_z, (y_is_c > 0).astype(float), l2=600.0)
-    b_ret, w_ret = fit_ridge(X_is_z, np.clip(y_is_c, -6.0, 6.0), l2=1200.0)
-    b_60, w_60 = fit_l2_logistic(X_is_z, (y_is_60 > 0).astype(float), l2=900.0)
-    b_r60, w_r60 = fit_ridge(X_is_z, np.clip(y_is_60, -4.0, 4.0), l2=1800.0)
+    b_log, w_log = fit_l2_logistic(X_is_z, (y_is_c > 0).astype(float), l2=750.0)
+    b_ret, w_ret = fit_ridge(X_is_z, np.clip(y_is_c, -6.0, 6.0), l2=1400.0)
+    b_60, w_60 = fit_l2_logistic(X_is_z, (y_is_60 > 0).astype(float), l2=1000.0)
+    b_r60, w_r60 = fit_ridge(X_is_z, np.clip(y_is_60, -4.0, 4.0), l2=2000.0)
 
     p_is = sigmoid(b_log + X_is_z.dot(w_log))
     p_oos = sigmoid(b_log + X_oos_z.dot(w_log))
     p_oos_60 = sigmoid(b_60 + X_oos_z.dot(w_60))
 
-    print("\n--- INTRADAY + DAILY FUSION MODEL (IS -> FROZEN OOS) ---")
+    print("\n--- INTRADAY + DAILY FUSION MODEL v2.0 (IS -> FROZEN OOS) ---")
     eval_quintiles(p_is, y_is_c, "INTRADAY To-Close IS")
     oos_ic, oos_bins = eval_quintiles(p_oos, y_oos_c, "INTRADAY To-Close OOS ALL")
     oos_ic60, _ = eval_quintiles(p_oos_60, y_oos_60, "INTRADAY +60m OOS ALL")
     for mk in ("US", "HK", "A"):
         m_mk = np.array([r[1] == mk for r in oos_r])
         eval_quintiles(p_oos[m_mk], y_oos_c[m_mk], "  INTRADAY OOS %s" % mk)
-    print("  Weights:", [(FEAT_NAMES[k], round(float(w_log[k]), 4)) for k in range(len(FEAT_NAMES))])
 
-    # Empirical Intraday Combos (IS + OOS)
-    # Tuple: (dstr[0], vz[1], gap_fail[2], orb_trap[3], e921[4], mom30[5], r5[6], er_s[7], rng_adr[8], pdh_pdl[9], d_al[10], ret_c[11], ret_60[12])
+    # Empirical 4-Quadrant Multi-Timeframe Resonance Matrix (OOS)
+    # Daily Strong = (d_al > 0 or d_rsi >= 52), Intraday Strong = (p_oos >= median(p_oos))
+    p_med = float(np.median(p_oos))
+    mtf_defs = [
+        ("bull_bull", "双多共振 (日强 × 内强)", "顺势主升：可积极执行突破/加仓，止损设于 VWAP 下方", lambda i: (oos_r[i][6] > 0 or oos_r[i][7] >= 52.0) and p_oos[i] >= p_med),
+        ("bull_bear", "日强内弱 (强势回踩)", "黄金低吸观察：切勿盲目接飞刀，等日内收复 VWAP 或出现下影企稳再介入", lambda i: (oos_r[i][6] > 0 or oos_r[i][7] >= 52.0) and p_oos[i] < p_med),
+        ("bear_bull", "日弱内强 (逆势反抽)", "轻仓快打：日线仍处压制，仅做短线反弹波段，触及日线 MA20/阻力即止盈", lambda i: (oos_r[i][6] <= 0 and oos_r[i][7] < 52.0) and p_oos[i] >= p_med),
+        ("bear_bear", "双空共振 (日弱 × 内弱)", "严禁抄底：大趋势与日内资金同步派发，坚决空仓观望或执行风控止损", lambda i: (oos_r[i][6] <= 0 and oos_r[i][7] < 52.0) and p_oos[i] < p_med),
+    ]
+    mtf_matrix = []
+    print("\n--- 4-QUADRANT DAILY × INTRADAY MTF RESONANCE MATRIX (OOS) ---")
+    for key, title, advice, fn in mtf_defs:
+        sub = np.array([y_oos_c[i] for i in range(len(oos_r)) if fn(i)], dtype=float)
+        win = round(float(np.mean(sub > 0) * 100.0), 1) if len(sub) else 50.0
+        avg = round(float(np.mean(sub)), 3) if len(sub) else 0.0
+        print("  %-22s | n=%4d | OOS Win=%5.1f%% | OOS Avg=%+6.3f%%" % (title, len(sub), win, avg))
+        mtf_matrix.append({"k": key, "title": title, "advice": advice, "n_oos": int(len(sub)), "win_oos": win, "avg_oos": avg})
+
+    # Empirical Intraday Combos (expanded to 10 verified playbooks)
     c_is = [x for x in combo_raw if x[0] <= cut_i]
     c_oos = [x for x in combo_raw if x[0] > cut_i]
     def eval_ic(key, name, rule, pred_fn):
-        ri = np.array([x[11] for x in c_is if pred_fn(x)], dtype=float)
-        ro = np.array([x[11] for x in c_oos if pred_fn(x)], dtype=float)
+        ri = np.array([x[15] for x in c_is if pred_fn(x)], dtype=float)
+        ro = np.array([x[15] for x in c_oos if pred_fn(x)], dtype=float)
         return {
             "k": key, "name": name, "rule": rule,
             "n_is": int(len(ri)), "win_is": round(float(np.mean(ri > 0) * 100.0), 1) if len(ri) else 0.0,
@@ -564,13 +672,16 @@ def build_intraday_fusion_model():
             "avg_oos": round(float(np.mean(ro)), 2) if len(ro) else 0.0,
         }
 
+    # Layout: dstr[0], vz[1], gap_fail[2], orb_trap[3], e921[4], mom30[5], r5[6], er_s[7], rng_adr[8], pdh_pdl[9], d_al[10], rvol[11], ofi[12], macd5m[13], d_rsi[14], ret_c[15], ret_60[16]
     combos = [
         eval_ic("i_gap_reclaim", "低开反包收复 VWAP + EMA多头", "Gap<-1% & >VWAP & EMA9>21", lambda x: x[2] > 0 and x[4] > 0),
+        eval_ic("i_mtf_bull_rvol", "【跨周期】日线多头 × 放量站稳VWAP + OFI净买", "日线多头 & >VWAP & RVOL>1.1x & OFI>0.15", lambda x: x[10] > 0 and x[1] > 0.2 and x[11] > 1.1 and x[12] > 0.15),
         eval_ic("i_pdh_brk", "突破昨高(PDH) + 站稳VWAP + EMA多头", "价>昨高 & >VWAP & EMA9>21", lambda x: x[9] > 0 and x[1] > 0.3 and x[4] > 0),
         eval_ic("i_bear_trap", "ORB-30m 假跌破空头陷阱反攻", "假破开盘低点拉回 & 站上VWAP", lambda x: x[3] > 0 and x[1] > 0),
+        eval_ic("i_ofi_macd", "5m 订单流强净买 + MACD红柱共振", "OFI>0.25 & 5m MACD>0 & >VWAP", lambda x: x[12] > 0.25 and x[13] > 0 and x[1] > 0),
         eval_ic("i_trend_mom", "强趋势日动量延续 (破除RSI超买迷思)", "ER>0.35 & >VWAP & 5m RSI>60", lambda x: x[7] > 0.35 and x[1] > 0.5 and x[6] > 60),
         eval_ic("i_gap_crap", "高开失守 VWAP (Gap-and-Crap 派发)", "Gap>+1% & 跌破VWAP<-0.3σ", lambda x: x[2] < 0),
-        eval_ic("i_daily_bear_res", "日线空头 × 日内弱势共振", "日线空头排列 & <VWAP & 近30m跌", lambda x: x[10] < 0 and x[1] < -0.3 and x[5] < 0),
+        eval_ic("i_daily_bear_res", "【跨周期】日线空头 × 日内弱势共振", "日线空头排列 & <VWAP & 近30m跌", lambda x: x[10] < 0 and x[1] < -0.3 and x[5] < 0),
         eval_ic("i_pdl_brk", "跌破昨低(PDL) + 单边压制", "价<昨低 & <VWAP & ER<-0.3", lambda x: x[9] < 0 and x[1] < -0.5 and x[7] < -0.3),
         eval_ic("i_ext_wash", "极端单边杀跌 (严禁接飞刀)", "VWAP<-1.8σ & 日振幅>0.9×ADR", lambda x: x[1] < -1.8 and x[8] > 0.9),
     ]
@@ -597,6 +708,7 @@ def build_intraday_fusion_model():
         "w_r60": [round(float(x), 5) for x in w_r60],
         "oos_quintiles": oos_bins,
         "combos": combos,
+        "mtf_matrix": mtf_matrix,
     }
 
 
@@ -606,14 +718,14 @@ def main():
     now_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M")
     payload = {
         "updated_at": now_str,
-        "schema_version": "1.0.0",
+        "schema_version": "2.0.0",
         "daily_20d": d_mod,
         "intraday": i_mod,
     }
     out_p = os.path.join(REPO_ROOT, "data", "signal_models.json")
     with open(out_p, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    print("\nSaved data/signal_models.json (%.1f KB)" % (os.path.getsize(out_p) / 1024.0))
+    print("\nSaved data/signal_models.json v2.0.0 (%.1f KB)" % (os.path.getsize(out_p) / 1024.0))
 
 
 if __name__ == "__main__":

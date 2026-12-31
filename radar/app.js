@@ -44,6 +44,8 @@
     var cs = document.documentElement.getAttribute('data-colorscheme') || 'hk';
     return cs === 'cn' ? { up: '#e11d48', dn: '#12874a' } : { up: '#12874a', dn: '#e11d48' };
   }
+  // ECharts options use CN-canonical colors; unified-echarts.js auto-swaps symmetrically once for HK mode
+  function chartUpDown() { return { up: '#e11d48', dn: '#10b981' }; }
   function fmtSgn(v, dec, suf) {
     if (v === null || v === undefined || !isFinite(v)) return '—';
     return (v >= 0 ? '+' : '') + Number(v).toFixed(dec) + (suf || '');
@@ -507,18 +509,54 @@
       bodyDisplay = clamp(0.65 * bodyR + 0.35 * clamp(liveIntra.vz / 2.0, -1, 1), -1, 1);
     }
 
-    var rawVec = [bollBw, macdH, obvS, volR, hi250Prox, qualMom, oversoldRev, bodyDisplay, gapD, bearTrap];
+    // v2.0 Additional Chart-Reading & Multi-Factor Synergy Features
+    var atr60Slice = atr.slice(Math.max(0, i - 59), i + 1).filter(function (x) { return x !== null && isFinite(x); });
+    var atr60Avg = atr60Slice.length ? (atr60Slice.reduce(function (a, b) { return a + b; }, 0) / atr60Slice.length) : atrV;
+    var atrRat = atr60Avg > 1e-8 ? (atrV / atr60Avg) : 1.0;
+    var vcpBreak = (atrRat < 0.85 && px > m20 && volR > 0.15 && bodyDisplay > 0.15) ? 1.0 : 0.0;
+    var kdj = WBCoach.kdjSeries(h, l, c, 9);
+    var kdjJ = kdj.j[i] !== undefined ? kdj.j[i] : 50;
+    var kdjMom = clamp((kdjJ - 50) / 50, -1.5, 1.5);
+    var macdObvSyn = clamp(macdH * (1 + obvS), -10, 10);
+    var bbwVolSyn = bollBw * Math.max(0, volR);
+    var tripleBull = (px > m20 && macdH > 0 && obvS > 0.05) ? 1.0 : ((px < m20 && macdH < 0 && obvS < -0.05) ? -1.0 : 0.0);
+    var trendEff = Math.min(15, bollBw / Math.max(0.5, atrPct));
+
+    // MFI(14) & Donchian20 for v2.0 empirical combos
+    var posMf = 0, negMf = 0, hi20 = -Infinity, lo20 = Infinity;
+    for (var km = Math.max(1, i - 13); km <= i; km++) {
+      var tpCur = (h[km] + l[km] + c[km]) / 3, tpPrv = (h[km - 1] + l[km - 1] + c[km - 1]) / 3;
+      if (tpCur > tpPrv) posMf += tpCur * (v[km] || 0);
+      else if (tpCur < tpPrv) negMf += tpCur * (v[km] || 0);
+    }
+    var mfi14 = (posMf + negMf) > 1e-8 ? (100 * posMf / (posMf + negMf)) : 50;
+    for (var kd = Math.max(0, i - 19); kd <= i; kd++) {
+      if (h[kd] > hi20) hi20 = h[kd];
+      if (l[kd] < lo20) lo20 = l[kd];
+    }
+    var donch20 = (hi20 > lo20) ? ((px - lo20) / (hi20 - lo20)) : 0.5;
+
+    // Order matches signal_models.json v2.0 daily_20d.features (15 features)
+    var rawVec = [
+      bollBw, macdH, obvS, volR, qualMom, oversoldRev, bodyDisplay, gapD, bearTrap,
+      vcpBreak, kdjMom, macdObvSyn, bbwVolSyn, tripleBull, trendEff
+    ];
     var rawFmt = [
       bollBw.toFixed(1) + '%',
       fmtSgn(macdH, 2, '%'),
       fmtSgn(obvS * 100, 0, '%'),
       volRatioRaw.toFixed(2) + 'x',
-      (hi250Prox * 100).toFixed(1) + '%',
       qualMom >= 1 ? '触发(1.0)' : (qualMom > 0 ? '温和(0.5)' : '未触发'),
       oversoldRev > 0 ? ('共振(' + oversoldRev.toFixed(1) + ')') : '未触发',
       fmtSgn(bodyDisplay, 2, ''),
       fmtSgn(gapD, 2, '%'),
-      bearTrap > 0 ? '触发警戒' : '无警戒'
+      bearTrap > 0 ? '触发警戒' : '无警戒',
+      vcpBreak > 0.5 ? '🔥 VCP启动' : ('ATR比 ' + atrRat.toFixed(2) + 'x'),
+      'J=' + kdjJ.toFixed(1),
+      fmtSgn(macdObvSyn, 2, ''),
+      bbwVolSyn.toFixed(1),
+      tripleBull > 0 ? '三多共振 ↑' : (tripleBull < 0 ? '三空共振 ↓' : '分歧'),
+      trendEff.toFixed(2)
     ];
 
     var zLog = mod.b_log, expRet = mod.b_ret;
@@ -550,6 +588,9 @@
     var hitCombos = [];
     var comboMap = {};
     (mod.combos || []).forEach(function (x) { comboMap[x.k] = x; });
+    if (tripleBull > 0 && mfi14 > 60 && comboMap.d_triple_mfi) hitCombos.push(Object.assign({ bull: true }, comboMap.d_triple_mfi));
+    if (donch20 > 0.90 && obvS > 0.12 && volR > 0.10 && comboMap.d_donch_obv) hitCombos.push(Object.assign({ bull: true }, comboMap.d_donch_obv));
+    if (vcpBreak > 0.5 && comboMap.d_vcp_break) hitCombos.push(Object.assign({ bull: true }, comboMap.d_vcp_break));
     if (ret60 > 15 && atrPct < 2.5 && comboMap.d_qual_mom) hitCombos.push(Object.assign({ bull: true }, comboMap.d_qual_mom));
     if (rsiV < 35 && clv > 0.30 && comboMap.d_dip_hammer) hitCombos.push(Object.assign({ bull: true }, comboMap.d_dip_hammer));
     if (bollPb < 0.10 && rsiV < 35 && comboMap.d_boll_oversold) hitCombos.push(Object.assign({ bull: true }, comboMap.d_boll_oversold));
@@ -565,6 +606,8 @@
       targetLong: +(px + 3 * atrV).toFixed(3),
       stopShort: +(px + 2 * atrV).toFixed(3),
       rawProb: rawProb, calProb: calProb, expRet: calRet,
+      ofi5m: ofi5m, macd5m: macd5m,
+      mtfKey: (ctx.dMaAlign > 0 || dRsi >= 52) ? (calProbC >= 49.0 ? 'bull_bull' : 'bull_bear') : (calProbC >= 49.0 ? 'bear_bull' : 'bear_bear'),
       tier: tier, contribs: contribs, hitCombos: hitCombos,
       // Export D-1 daily context for Intraday Fusion Model!
       ctxForIntraday: {
@@ -652,16 +695,30 @@
     var dR5 = clamp(ctx.dRet5, -20, 20);
     var dRsi = ctx.dRsi;
 
-    // Order must match mod.features exactly:
-    // ["ema9_21","vwap_z","vwap_slope","gap_pct","gap_fail","orb_pos","orb_trap","mom30m","rsi5m","pdh_pdl","d_ret1","d_ret5","d_rsi"]
-    var rawVec = [e921, vz, vwSlope, gapPct, gapFail, orbPos, orbTrap, mom30, r5v, pdhPdl, dR1, dR5, dRsi];
+    // v2.0 Intraday MACD(5m), Order-Flow Imbalance (OFI), and Daily×Intraday Interaction
+    var macd5 = WBCoach.macd(c);
+    var macd5m = clamp(px > 0 ? ((macd5.hist[lim] || 0) / px * 100) : 0, -2, 2);
+    var ofiNum = 0;
+    for (var ko = 0; ko <= lim; ko++) {
+      var bhl = Math.max(1e-8, h[ko] - l[ko]);
+      var bclv = ((c[ko] - l[ko]) - (h[ko] - c[ko])) / bhl;
+      ofiNum += bclv * Math.max(0, v[ko] || 0);
+    }
+    var ofi5m = cumV[lim] > 0 ? (ofiNum / cumV[lim]) : 0;
+    var xDVwap = ctx.dMaAlign * Math.tanh(vz);
+
+    // Order must match mod.features v2.0 exactly (16 features):
+    // ["ema9_21","vwap_z","vwap_slope","gap_pct","gap_fail","orb_pos","orb_trap","mom30m","rsi5m","pdh_pdl","er_s","macd5m","d_ret1","d_ret5","d_rsi","x_d_vwap"]
+    var rawVec = [e921, vz, vwSlope, gapPct, gapFail, orbPos, orbTrap, mom30, r5v, pdhPdl, erSigned, macd5m, dR1, dR5, dRsi, xDVwap];
     var rawFmt = [
       fmtSgn(e921, 2, '%'), fmtSgn(vz, 2, 'σ'), fmtSgn(vwSlope, 2, '%'), fmtSgn(gapPct, 2, '%'),
       gapFail > 0 ? '低开反包' : (gapFail < 0 ? '高开失守' : '正常'),
       fmtSgn(orbPos, 2, ''), orbTrap > 0 ? '空头陷阱↑' : (orbTrap < 0 ? '多头陷阱↓' : '无陷阱'),
       fmtSgn(mom30, 2, '%'), r5v.toFixed(1),
       pdhPdl > 0 ? '破昨高↑' : (pdhPdl < 0 ? '破昨低↓' : '区间内'),
-      fmtSgn(dR1, 2, '%'), fmtSgn(dR5, 2, '%'), dRsi.toFixed(1)
+      fmtSgn(erSigned, 2, ''), fmtSgn(macd5m, 2, '%'),
+      fmtSgn(dR1, 2, '%'), fmtSgn(dR5, 2, '%'), dRsi.toFixed(1),
+      fmtSgn(xDVwap, 2, '')
     ];
 
     var zLog = mod.b_log, expC = mod.b_ret, z60 = mod.b_60, exp60 = mod.b_r60;
@@ -676,7 +733,7 @@
       contribs.push({
         k: mod.features[j],
         name: (mod.feat_meta[j] && mod.feat_meta[j].n) || mod.features[j],
-        isDaily: mod.features[j].indexOf('d_') === 0 || mod.features[j] === 'pdh_pdl',
+        isDaily: mod.features[j].indexOf('d_') === 0 || mod.features[j] === 'pdh_pdl' || mod.features[j] === 'x_d_vwap',
         raw: rawFmt[j],
         cLog: cLog
       });
@@ -695,6 +752,8 @@
     var cmap = {};
     (mod.combos || []).forEach(function (x) { cmap[x.k] = x; });
     if (gapFail > 0 && e921 > 0 && cmap.i_gap_reclaim) hitCombos.push(Object.assign({ bull: true }, cmap.i_gap_reclaim));
+    if (ctx.dMaAlign > 0 && vz > 0.2 && rvol > 1.1 && ofi5m > 0.15 && cmap.i_mtf_bull_rvol) hitCombos.push(Object.assign({ bull: true }, cmap.i_mtf_bull_rvol));
+    if (ofi5m > 0.25 && macd5m > 0 && vz > 0 && cmap.i_ofi_macd) hitCombos.push(Object.assign({ bull: true }, cmap.i_ofi_macd));
     if (pdhPdl > 0 && vz > 0.3 && e921 > 0 && cmap.i_pdh_brk) hitCombos.push(Object.assign({ bull: true }, cmap.i_pdh_brk));
     if (orbTrap > 0 && vz > 0 && cmap.i_bear_trap) hitCombos.push(Object.assign({ bull: true }, cmap.i_bear_trap));
     if (erSigned > 0.35 && vz > 0.5 && r5v > 60 && cmap.i_trend_mom) hitCombos.push(Object.assign({ bull: true }, cmap.i_trend_mom));
@@ -797,13 +856,13 @@
     var dif = dE.macd.dif.slice(st), dea = dE.macd.dea.slice(st), hist = dE.macd.hist.slice(st);
     var rsi = dE.rsi.slice(st);
 
-    var dark = isDark(), ud = upDownColors();
+    var dark = isDark(), ud = chartUpDown();
     var ink = dark ? '#d8dee9' : '#3d4750';
     var split = dark ? 'rgba(255,255,255,.08)' : 'rgba(16,20,24,.07)';
     var pr = state.dailyPrefs;
 
     var ohlc = c.map(function (_, k) { return [o[k], c[k], l[k], h[k]]; });
-    var vBars = v.map(function (val, k) { return { value: val, itemStyle: { color: c[k] >= o[k] ? ud.up : ud.dn, opacity: 0.78 } }; });
+    var vBars = v.map(function (val, k) { return { value: val, itemStyle: { color: c[k] >= o[k] ? ud.up : ud.dn, opacity: 0.72, borderRadius: [2, 2, 0, 0] } }; });
 
     var panels = ['main', 'vol'];
     if (pr.macd) panels.push('macd');
@@ -844,29 +903,30 @@
     }
 
     var series = [
-      { name: '日K', type: 'candlestick', xAxisIndex: 0, yAxisIndex: 0, data: ohlc, itemStyle: { color: ud.up, color0: ud.dn, borderColor: ud.up, borderColor0: ud.dn }, markLine: ml.length ? { silent: true, symbol: 'none', data: ml } : undefined },
-      { name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: vBars }
+      { name: '日K', type: 'candlestick', xAxisIndex: 0, yAxisIndex: 0, data: ohlc, itemStyle: { color: ud.up, color0: ud.dn, borderColor: ud.up, borderColor0: ud.dn, borderWidth: 1.1 }, markLine: ml.length ? { silent: true, symbol: 'none', data: ml } : undefined },
+      { name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: vBars, barMaxWidth: 10 }
     ];
     if (pr.ma) {
-      series.push({ name: 'MA5', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: m5, showSymbol: false, lineStyle: { width: 1.2, color: '#f59e0b' } });
-      series.push({ name: 'MA20', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: m20, showSymbol: false, lineStyle: { width: 1.6, color: '#8b5cf6' } });
-      series.push({ name: 'MA60', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: m60, showSymbol: false, lineStyle: { width: 1.4, type: 'dashed', color: '#2563eb' } });
+      series.push({ name: 'MA5', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: m5, showSymbol: false, lineStyle: { width: 1.3, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
+      series.push({ name: 'MA20', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: m20, showSymbol: false, lineStyle: { width: 1.8, color: '#6366f1' }, itemStyle: { color: '#6366f1' } });
+      series.push({ name: 'MA60', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: m60, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#0284c7' }, itemStyle: { color: '#0284c7' } });
     }
     if (pr.boll) {
-      series.push({ name: 'BOLL上轨', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: bUp, showSymbol: false, lineStyle: { width: 1.0, type: 'dotted', color: '#0d9488' } });
-      series.push({ name: 'BOLL下轨', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: bDn, showSymbol: false, lineStyle: { width: 1.0, type: 'dotted', color: '#0d9488' } });
+      series.push({ name: 'BOLL上轨', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: bUp, showSymbol: false, lineStyle: { width: 1.1, type: 'dashed', color: '#06b6d4', opacity: 0.78 }, itemStyle: { color: '#06b6d4' } });
+      series.push({ name: 'BOLL下轨', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: bDn, showSymbol: false, lineStyle: { width: 1.1, type: 'dashed', color: '#06b6d4', opacity: 0.78 }, itemStyle: { color: '#06b6d4' } });
     }
     if (pr.macd) {
       var mi = panels.indexOf('macd');
-      series.push({ name: 'DIF', type: 'line', xAxisIndex: mi, yAxisIndex: mi, data: dif, showSymbol: false, lineStyle: { width: 1.2, color: '#2563eb' } });
-      series.push({ name: 'DEA', type: 'line', xAxisIndex: mi, yAxisIndex: mi, data: dea, showSymbol: false, lineStyle: { width: 1.2, color: '#f59e0b' } });
-      series.push({ name: 'MACD柱', type: 'bar', xAxisIndex: mi, yAxisIndex: mi, data: hist.map(function (x) { return { value: x, itemStyle: { color: (x || 0) >= 0 ? ud.up : ud.dn, opacity: 0.7 } }; }) });
+      series.push({ name: 'DIF', type: 'line', xAxisIndex: mi, yAxisIndex: mi, data: dif, showSymbol: false, lineStyle: { width: 1.3, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } });
+      series.push({ name: 'DEA', type: 'line', xAxisIndex: mi, yAxisIndex: mi, data: dea, showSymbol: false, lineStyle: { width: 1.3, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
+      series.push({ name: 'MACD柱', type: 'bar', xAxisIndex: mi, yAxisIndex: mi, data: hist.map(function (x) { return { value: x, itemStyle: { color: (x || 0) >= 0 ? ud.up : ud.dn, opacity: 0.74, borderRadius: [1.5, 1.5, 0, 0] } }; }) });
     }
     if (pr.rsi) {
       var ri = panels.indexOf('rsi');
       series.push({
-        name: 'RSI(14)', type: 'line', xAxisIndex: ri, yAxisIndex: ri, data: rsi, showSymbol: false, lineStyle: { width: 1.4, color: '#7c3aed' },
-        markLine: { silent: true, symbol: 'none', label: { show: false }, data: [{ yAxis: 70, lineStyle: { type: 'dashed', color: '#dc2626', width: 1 } }, { yAxis: 30, lineStyle: { type: 'dashed', color: '#059669', width: 1 } }] }
+        name: 'RSI(14)', type: 'line', xAxisIndex: ri, yAxisIndex: ri, data: rsi, showSymbol: false, lineStyle: { width: 1.5, color: '#8b5cf6' }, itemStyle: { color: '#8b5cf6' },
+        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(139,92,246,0.16)' }, { offset: 1, color: 'rgba(139,92,246,0.01)' }] } },
+        markLine: { silent: true, symbol: 'none', label: { show: false }, data: [{ yAxis: 70, lineStyle: { type: 'dashed', color: 'rgba(225,29,72,0.55)', width: 1 } }, { yAxis: 30, lineStyle: { type: 'dashed', color: 'rgba(16,185,129,0.55)', width: 1 } }] }
       });
     }
 
@@ -913,7 +973,7 @@
             '<span style="font-weight:700">OOS胜率 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单条规则组合，以 10 因子综合 OOS 校准概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v2.0 15 因子（含趋势信噪比与多因子共振）OOS 校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
@@ -957,7 +1017,7 @@
     var lim = iE.lim;
     var drawTo = (lim < n - 1 && state.showVerify) ? (n - 1) : lim;
     var pc = sess.pc;
-    var dark = isDark(), ud = upDownColors();
+    var dark = isDark(), ud = chartUpDown();
     var ink = dark ? '#d8dee9' : '#3d4750';
     var split = dark ? 'rgba(255,255,255,.08)' : 'rgba(16,20,24,.07)';
     var pr = state.intraPrefs;
@@ -1078,7 +1138,7 @@
       verifyBanner = '<div class="po-banner ' + (hit ? 'po-good-good' : 'po-good-bad') + '" style="margin-bottom:10px">' +
         '<b>⏱ 盘中回放验证（截点 ' + state.intraSess.t[iE.lim] + ' → 收盘）</b>' +
         '<span>模型当时给出 <b>' + iE.tier.label + '</b>（收涨概率 ' + iE.calProbC.toFixed(1) + '%），事后真实走势：至收盘 <b>' + fmtSgn(iE.actualToClose, 2, '%') + '</b>，+60m <b>' + fmtSgn(iE.actual60m, 2, '%') + '</b>。</span>' +
-      '</div>';
+      '</div>' + mtfHtml;
     }
 
     var combosHtml = iE.hitCombos.length
@@ -1088,8 +1148,28 @@
             '<span style="font-weight:700">OOS收涨 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 13 因子日内×日线融合概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v2.0 16 因子日内×日线双周期融合概率为准。</div>';
 
+    var mtfHtml = '';
+    if (Array.isArray(mod.mtf_matrix) && mod.mtf_matrix.length) {
+      mtfHtml = '<div class="sig-box" style="margin-top:10px">' +
+        '<h4><span>🧭 日K × 日内双周期四象限共振矩阵（OOS 实证）</span><span style="font-size:10.5px;color:var(--ink3);font-weight:500">当前高亮为实时命中象限</span></h4>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px">' +
+        mod.mtf_matrix.map(function (q) {
+          var act = q.k === iE.mtfKey;
+          var bd = act ? 'border:1.5px solid #2563eb;background:rgba(37,99,235,0.08);' : 'border:1px solid var(--line);';
+          var wc = q.win_oos >= 54 ? '#12874a' : (q.win_oos <= 45 ? '#c8322b' : 'var(--ink)');
+          return '<div style="padding:8px 10px;border-radius:8px;' + bd + '">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700">' +
+              '<span>' + (act ? '📍 ' : '') + q.title + '</span>' +
+              '<span style="color:' + wc + '">' + q.win_oos + '%</span>' +
+            '</div>' +
+            '<div style="font-size:10.5px;color:var(--ink3);margin:2px 0 4px">OOS 均收益 ' + fmtSgn(q.avg_oos, 3, '%') + ' · n=' + q.n_oos + '</div>' +
+            '<div style="font-size:11px;line-height:1.4;color:var(--ink2)">' + q.advice + '</div>' +
+          '</div>';
+        }).join('') +
+        '</div></div>';
+    }
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     el.innerHTML =
