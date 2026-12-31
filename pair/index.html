@@ -29,12 +29,22 @@
 </header>
 
 <div class="wrap">
+  <div class="ctrl-card">
+    <div class="ctrl-top">
+      <span class="ctrl-lbl">对决预测窗口</span>
+      <div class="pill-bar" id="hzBar">
+        <button class="pill on" data-h="20" type="button">1个月 (20D·推荐)</button>
+        <button class="pill" data-h="60" type="button">3个月 (60D)</button>
+      </div>
+      <span style="margin-left:auto;font-size:11.5px;color:var(--ink3)">纯 PIT 同业日 K 对比：1 个月窗口匹配均线/BOLL/MACD/RSI 技术面有效半衰期</span>
+    </div>
+  </div>
   <div class="kpi-grid cols-4" id="statKpis"></div>
 
   <div class="sec-card">
     <div class="sec-hd">
       <h2 id="roundTitle">正在匹配同行业双雄日 K 对决…</h2>
-      <span class="sec-sub">同一历史时点，纯 PIT 同屏对比两只同业标的 120 交易日日 K 蜡烛图与多维技术指标，盲选未来 120 交易日（~6M）谁跑赢谁</span>
+      <span class="sec-sub">同一历史时点，纯 PIT 同屏对比两只同业标的 120D 日 K 与多维技术指标，盲选未来 1 个月（20D，可切 3M）谁跑赢谁</span>
     </div>
 
     <div class="grid-2" id="battleCards"></div>

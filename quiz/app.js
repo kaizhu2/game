@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  var WIN = 120, FWD = 60;
-  var state = { items: [], stocks: {}, mkt: 'ALL', round: null, revealed: false, hist: [], ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
+  var WIN = 120;
+  var state = { items: [], stocks: {}, mkt: 'ALL', fwd: 20, round: null, revealed: false, hist: [], ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
 
   function upDown() {
     var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
@@ -19,17 +19,18 @@
   function fmtSgn(v) { return (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
 
   function pickRound() {
+    var fwd = state.fwd;
     var pool = state.items.filter(function (it) {
       var st = state.stocks[it.c];
-      return st && st.c.length >= WIN + FWD + 65 && (state.mkt === 'ALL' || it.m === state.mkt);
+      return st && st.c.length >= WIN + fwd + 65 && (state.mkt === 'ALL' || it.m === state.mkt);
     });
     if (!pool.length) return;
     var it = pool[Math.floor(Math.random() * pool.length)];
     var st = state.stocks[it.c];
-    var s = 60 + Math.floor(Math.random() * Math.max(1, st.c.length - WIN - FWD - 65));
+    var s = 60 + Math.floor(Math.random() * Math.max(1, st.c.length - WIN - fwd - 65));
     var base = st.c[s];
     var ohlcAll = [], closeAll = [], volAll = [], amtAll = [], dtAll = [];
-    for (var j = 0; j < WIN + FWD; j++) {
+    for (var j = 0; j < WIN + fwd; j++) {
       var k = s + j;
       var o = +(st.o[k] / base * 100).toFixed(2);
       var c = +(st.c[k] / base * 100).toFixed(2);
@@ -42,18 +43,19 @@
       dtAll.push(st.d[k]);
     }
     var preC = closeAll.slice(0, WIN);
-    var pT0 = closeAll[WIN - 1], pEnd = closeAll[WIN + FWD - 1];
+    var pT0 = closeAll[WIN - 1], pEnd = closeAll[WIN + fwd - 1];
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
-    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + FWD - 1);
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + fwd - 1);
 
     state.round = {
-      it: it, dt0: dtAll[0], dtT0: dtAll[WIN - 1], dtEnd: dtAll[WIN + FWD - 1],
+      it: it, fwd: fwd, hzLbl: fwd === 20 ? '1个月 (20D)' : '3个月 (60D)',
+      dt0: dtAll[0], dtT0: dtAll[WIN - 1], dtEnd: dtAll[WIN + fwd - 1],
       dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll, amtAll: amtAll,
       setup: setup,
       r6m: (pT0 / closeAll[0] - 1) * 100,
       dd: (pT0 / peak - 1) * 100,
       resLvl: +peak.toFixed(2), supLvl: +trough.toFixed(2),
-      fwd3m: (pEnd / pT0 - 1) * 100
+      fwdRet: (pEnd / pT0 - 1) * 100
     };
     state.revealed = false;
     WBCoach.refreshHintDrawer('indBar', setup);
@@ -66,8 +68,8 @@
     var ud = upDown(), stp = r.setup;
     var nIdx = state.hist.length + (state.revealed ? 0 : 1);
     document.getElementById('roundTitle').textContent = state.revealed
-      ? ('第 ' + nIdx + ' 题揭晓：' + r.it.n + ' (' + r.it.c + ') · ' + r.dt0 + ' ~ ' + r.dtEnd + '（日 K 蜡烛图）')
-      : ('第 ' + nIdx + ' 题 · 匿名 120 交易日（~6M）纯 PIT 日 K 蜡烛图，判断未来 60 交易日（3M）方向');
+      ? ('第 ' + nIdx + ' 题揭晓：' + r.it.n + ' (' + r.it.c + ') · ' + r.dt0 + ' ~ ' + r.dtEnd + '（未来 ' + r.hzLbl + '）')
+      : ('第 ' + nIdx + ' 题 · 匿名 120D 纯 PIT 日 K 蜡烛图，判断未来 ' + r.hzLbl + ' 方向');
 
     var clues = [
       { l: '市场 / 行业', v: r.it.m + ' · ' + (r.it.s || '综合'), s: '代码与日期已隐藏（零未来泄露）' },
@@ -81,13 +83,14 @@
       return '<div class="clue"><div class="kl">' + c.l + '</div><div class="kv"' + (c.col ? ' style="color:' + c.col + '"' : '') + '>' + c.v + '</div><div class="ks">' + c.s + '</div></div>';
     }).join('');
 
-    var visN = state.revealed ? WIN + FWD : WIN;
+    var fwd = r.fwd;
+    var visN = state.revealed ? WIN + fwd : WIN;
     var xLbls = [];
-    for (var i = 0; i < WIN + FWD; i++) {
+    for (var i = 0; i < WIN + fwd; i++) {
       xLbls.push(state.revealed ? r.dtAll[i].slice(2) : (i < WIN ? ('D' + (i + 1)) : ('+' + (i - WIN + 1) + 'D')));
     }
-    var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
-    var amtVis = r.amtAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
+    var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
+    var amtVis = r.amtAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
 
     var markLines = [
       { xAxis: WIN - 1, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '决策点 T0', color: '#3b82f6', fontSize: 10.5 } }
@@ -121,12 +124,15 @@
 
   function submitChoice(dir) {
     if (state.revealed || !state.round) return;
-    var r = state.round, stp = r.setup;
+    var r = state.round, stp = r.setup, fwd = r.fwd;
     state.revealed = true;
-    var pnl = dir === 1 ? r.fwd3m : (dir === -1 ? -r.fwd3m : 0);
+    var ret = r.fwdRet;
+    var pnl = dir === 1 ? ret : (dir === -1 ? -ret : 0);
     var dirTxt = dir === 1 ? '做多' : (dir === -1 ? '做空' : '观望');
-    var win = dir === 0 ? (Math.abs(r.fwd3m) < 6) : (pnl > 0);
-    var score = dir === 0 ? (Math.abs(r.fwd3m) < 6 ? 0.65 : 0.4) : (pnl > 8 ? 1 : (pnl > 0 ? 0.8 : (pnl > -8 ? 0.2 : 0)));
+    var flatBand = fwd <= 25 ? 3.5 : 6.0;
+    var bigBand = fwd <= 25 ? 5.0 : 8.0;
+    var win = dir === 0 ? (Math.abs(ret) < flatBand) : (pnl > 0);
+    var score = dir === 0 ? (Math.abs(ret) < flatBand ? 0.65 : 0.4) : (pnl > bigBand ? 1 : (pnl > 0 ? 0.8 : (pnl > -bigBand ? 0.2 : 0)));
     var po = WBCoach.diagnoseProcessOutcome(dir, stp, win);
     var processGood = po.cls === 'po-good-good' || po.cls === 'po-good-bad';
     var eloRes = WBGame.recordResult({
@@ -134,7 +140,7 @@
       skills: ['trend', 'momentum', 'vol_boll', 'volume'],
       processGood: processGood
     });
-    state.hist.push({ c: r.it.c, n: r.it.n, dtT0: r.dtT0, dirTxt: dirTxt, fwd3m: r.fwd3m, pnl: pnl });
+    state.hist.push({ c: r.it.c, n: r.it.n, dtT0: r.dtT0, hz: fwd + 'D', dirTxt: dirTxt, fwdRet: ret, pnl: pnl });
 
     var logicList = [];
     logicList.push('<b>均线与乖离解剖</b>：T0 呈「' + stp.trendLabel + '」，MA20 乖离率 ' + (stp.bias20 !== null ? fmtSgn(stp.bias20) : '—') + '（' + (stp.bias20 > 9 ? '乖离过大，直接追高容易先承受回踩' : (stp.bias20 < -9 ? '负乖离偏深，存在向 MA20 回归动力' : '乖离处于健康可控区')) + '）。');
@@ -145,11 +151,12 @@
       win: win,
       userDir: dir,
       setup: stp,
-      verdict: (win ? '✅ 方向吻合！' : '❌ 走势反向！') + ' ' + r.it.n + ' (' + r.it.c + ') 未来 60 交易日 ' + fmtSgn(r.fwd3m) + '（' + dirTxt + ' 盈亏 ' + fmtSgn(pnl) + '）',
+      horizonDays: fwd,
+      verdict: (win ? '✅ 方向吻合！' : '❌ 走势反向！') + ' ' + r.it.n + ' (' + r.it.c + ') 未来 ' + r.hzLbl + ' ' + fmtSgn(ret) + '（' + dirTxt + ' 盈亏 ' + fmtSgn(pnl) + '）',
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.it.c,
-      summary: '标的为 ' + r.it.m + '「' + r.it.s + '」板块 <b>' + r.it.n + '</b>，决策日 ' + r.dtT0 + ' → ' + r.dtEnd + '（60 交易日）真实涨跌 <b>' + fmtSgn(r.fwd3m) + '</b>。图表已叠加 120D 阻力/支撑、橙色 2×ATR 止损参考线与后续高低极值点。',
+      summary: '标的为 ' + r.it.m + '「' + r.it.s + '」板块 <b>' + r.it.n + '</b>，决策日 ' + r.dtT0 + ' → ' + r.dtEnd + '（' + r.hzLbl + '）真实涨跌 <b>' + fmtSgn(ret) + '</b>。图表已叠加 120D 阻力/支撑、橙色 2×ATR 止损参考线与后续高低极值点。',
       logic: logicList,
-      empirical: WBCoach.EMPIRICAL[stp.empKey]
+      empirical: WBCoach.getEmpirical(stp.empKey, fwd)
     });
 
     renderRound();
@@ -196,8 +203,8 @@
     if (tbody) {
       tbody.innerHTML = state.hist.slice().reverse().map(function (x, i) {
         return '<tr onclick="window.open(\'https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(x.c) + '\',\'_blank\')">' +
-          '<td>#' + (state.hist.length - i) + '</td><td><b>' + x.c + '</b> ' + x.n + '</td><td>' + x.dtT0 + '</td><td>' + x.dirTxt + '</td>' +
-          '<td style="color:' + (x.fwd3m >= 0 ? ud.up : ud.dn) + '">' + fmtSgn(x.fwd3m) + '</td>' +
+          '<td>#' + (state.hist.length - i) + '</td><td><b>' + x.c + '</b> ' + x.n + '</td><td>' + x.dtT0 + '</td><td>' + x.hz + '</td><td>' + x.dirTxt + '</td>' +
+          '<td style="color:' + (x.fwdRet >= 0 ? ud.up : ud.dn) + '">' + fmtSgn(x.fwdRet) + '</td>' +
           '<td style="color:' + (x.pnl >= 0 ? ud.up : ud.dn) + ';font-weight:700">' + fmtSgn(x.pnl) + '</td></tr>';
       }).join('');
     }
@@ -208,6 +215,13 @@
       b.onclick = function () {
         document.querySelectorAll('#mktBar .pill').forEach(function (x) { x.classList.toggle('on', x === b); });
         state.mkt = b.getAttribute('data-m');
+        pickRound();
+      };
+    });
+    document.querySelectorAll('#hzBar .pill').forEach(function (b) {
+      b.onclick = function () {
+        document.querySelectorAll('#hzBar .pill').forEach(function (x) { x.classList.toggle('on', x === b); });
+        state.fwd = Number(b.getAttribute('data-h')) || 20;
         pickRound();
       };
     });

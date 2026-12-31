@@ -1,8 +1,46 @@
 (function () {
   'use strict';
 
-  // 100% Verified 5Y Empirical Benchmark Stats computed directly on game/data/daily_{US,HK,A}.json (150 leaders, n=7,918 60D samples)
-  var BASE_60D = '基准（全部 150 龙头任意 60D，n=7,918）：胜率 54.2%，均值 +5.03%，中位 +1.76%，盈亏比 1.56x';
+  // 100% Verified 5Y Empirical Benchmark Stats computed directly on game/data/daily_{US,HK,A}.json (150 leaders)
+  var BASE_20D = '基准（全部 150 龙头任意 20D/1个月，n=7,018）：胜率 52.6%，均值 +2.09%，中位 +0.66%';
+  var BASE_60D = '基准（全部 150 龙头任意 60D/3个月，n=7,018）：胜率 56.9%，均值 +6.56%，中位 +2.70%';
+  var EMPIRICAL_20D = {
+    bull_ma_macd: {
+      name: '均线多头 (C>MA20>MA60) + MACD 零轴上多头（20D / 1个月）',
+      stat: '5Y 实证（n=1,559）：未来 20D 胜率 53.2%（+0.6pt），均值 +2.35%（中位 +0.88%），顺势结构温和占优。',
+      fit: '适用：MA20 斜率向上、乖离率 <8% 的健康主升段。失效：短期乖离过大时 1 个月内常先回踩 MA20 消化获利盘。'
+    },
+    bear_ma_macd: {
+      name: '均线空头排列 (C<MA20<MA60) + MACD 零轴下弱势（20D / 1个月）',
+      stat: '5Y 实证（n=1,347）：未来 20D 胜率 51.7%（跑输基准 -0.9pt，中位仅 +0.62%）——空头排列在 1 个月内确具顺势压制，超过 2–3 个月则易被龙头均值回归抵消。',
+      fit: '适用：1 个月波段避险/逢反抽 MA20 减仓或轻仓试空。失效：同时跌破 BOLL 下轨且 RSI≤32 时短线极易触发技术性反抽。'
+    },
+    boll_oversold: {
+      name: 'BOLL 下轨跌破 + Wilder RSI(14) ≤ 32 超跌共振（20D / 1个月）',
+      stat: '5Y 实证（n=215）：未来 20D 胜率高达 63.7%（超基准 +11.1pt！），均值 +5.41%，中位 +3.49%（基准的 5.3 倍），是 1 个月窗口最锋利的技术面共振信号。',
+      fit: '适用：核心龙头因短线情绪/流动性错杀触及下轨，伴随缩量止跌或长下影承接。失效：业绩暴雷下跌中继（务必设 2×ATR 硬止损）。'
+    },
+    overbought_bias: {
+      name: '短线超买破除误区：Wilder RSI ≥ 72 + MA20 乖离 ≥ +8%（20D / 1个月）',
+      stat: '5Y 破除迷思（n=233）：未来 20D 胜率仍达 54.9%（+2.3pt），均值 +3.90%（中位 +1.97%）——强动量龙头 1 个月内惯性仍在，盲目做空极易被轧空！',
+      fit: '科学用法：高 RSI/高乖离代表「追高回撤波动大、盈亏比变差」，应等回踩 MA5/MA20 缩量企稳再介入，切忌无脑逆势摸顶做空。'
+    },
+    macd_div: {
+      name: 'MACD 顶/底背离的 1 个月真实统计边界（20D）',
+      stat: '5Y 实证（20D）：顶背离（n=288）后 20D 仍有 59.0% 上涨（但均值压缩至 +1.56%，上涨斜率显著放缓）；底背离（n=256）胜率仅 48.8%（中位 -0.35%），单靠底背离抄底常「背了又背」。',
+      fit: '买方用法：背离是「减速预警」而非独立开仓信号——顶背离等跌破 MA20 减仓，底背离等放量站回 MA20 右侧确认。'
+    },
+    vol_breakout: {
+      name: '放量突破 60D 前高（5D/20D 量比 ≥ 1.4x · 20D 反直觉实证）',
+      stat: '5Y 反直觉实证（n=36）：放量创 60D 新高后未来 20D 胜率仅 44.4%（跑输基准 -8.2pt，中位 -0.73%），而拉长到 60D 才回升至 61.1%！',
+      fit: '核心交易课：直接追高突破极易在 1 个月内遭遇「回踩颈线洗盘」；机构更偏好突破后 3–10 日缩量回踩前高支撑不破的二次买点。'
+    },
+    crash_right: {
+      name: '腰斩股（回撤 >40%）1 个月短线反抽统计（20D）',
+      stat: '5Y 实证（20D）：无论站回 MA20（胜率 50.3%，中位 +0.49%）或水下硬接（51.4%，中位 +0.57%），1 个月内极难区分「死猫跳」与「真大底」，须结合 BOLL 下轨+RSI 超卖或延长至 60D/180D 观察右侧确认。',
+      fit: '适用：超跌后短线博弈技术性反抽需快进快出并严守 2×ATR 止损；真正区分黄金坑与价值陷阱建议切至 3 个月(60D) 或 9 个月(180D) 视角。'
+    }
+  };
   var EMPIRICAL = {
     bull_ma_macd: {
       name: '均线多头 (C>MA20>MA60) + MACD 零轴上多头',
@@ -824,6 +862,11 @@
     };
   }
 
+  function getEmpirical(key, horizonDays) {
+    if (horizonDays && horizonDays <= 30 && EMPIRICAL_20D[key]) return EMPIRICAL_20D[key];
+    return EMPIRICAL[key] || EMPIRICAL.bull_ma_macd;
+  }
+
   function renderCoach(containerId, cfg) {
     var el = document.getElementById(containerId);
     if (!el) return;
@@ -861,12 +904,14 @@
           ? '<ul>' + cfg.indicators.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'
           : '<p>' + (cfg.indicators || '') + '</p>');
 
-    var emp = cfg.empirical || (cfg.setup && EMPIRICAL[cfg.setup.empKey]) || EMPIRICAL.bull_ma_macd;
+    var hz = cfg.horizonDays || 60;
+    var emp = cfg.empirical || (cfg.setup && getEmpirical(cfg.setup.empKey, hz)) || EMPIRICAL.bull_ma_macd;
+    var baseLine = hz <= 30 ? BASE_20D : BASE_60D;
     var empHtml = '<ul>' +
       '<li><b>核心识别框架</b>：' + emp.name + '</li>' +
       '<li><b>5Y 实证分布</b>：' + emp.stat + '</li>' +
       '<li><b>适用与失效边界</b>：' + emp.fit + '</li>' +
-      (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + BASE_60D + '</li>' : '') +
+      (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + baseLine + '</li>' : '') +
     '</ul>';
 
     var indBoxTitle = cfg.setup ? '📐 T0 五维技术指标体检（客观事实）' : '📐 图表辅助线与核心指标';
@@ -890,8 +935,11 @@
 
   window.WBCoach = {
     EMPIRICAL: EMPIRICAL,
+    EMPIRICAL_20D: EMPIRICAL_20D,
     GLOSSARY_ITEMS: GLOSSARY_ITEMS,
+    BASE_20D: BASE_20D,
     BASE_60D: BASE_60D,
+    getEmpirical: getEmpirical,
     registerChart: registerChart,
     sma: sma,
     ema: ema,

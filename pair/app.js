@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  var PRE = 120, FWD = 120;
-  var state = { items: [], stocks: {}, rvMap: {}, bySector: {}, round: null, revealed: false, trendPicks: 0, revPicks: 0, ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
+  var PRE = 120;
+  var state = { items: [], stocks: {}, rvMap: {}, bySector: {}, fwd: 20, round: null, revealed: false, trendPicks: 0, revPicks: 0, ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
 
   function getChart(id) {
     var el = document.getElementById(id);
@@ -50,6 +50,8 @@
   }
 
   function pickRound() {
+    var fwd = state.fwd;
+    var minSpread = fwd <= 25 ? 2.5 : 4.5;
     var secs = Object.keys(state.bySector).filter(function (k) { return state.bySector[k].length >= 2; });
     if (!secs.length) return;
     for (var attempt = 0; attempt < 200; attempt++) {
@@ -60,25 +62,25 @@
       if (i1 === i2) continue;
       var a = list[i1], b = list[i2];
       var pairs = alignDates(state.stocks[a.c], state.stocks[b.c]);
-      if (pairs.length < PRE + FWD + 65) continue;
-      var s = 40 + Math.floor(Math.random() * Math.max(1, pairs.length - PRE - FWD - 45));
-      var slice = pairs.slice(s, s + PRE + FWD + 1);
+      if (pairs.length < PRE + fwd + 65) continue;
+      var s = 40 + Math.floor(Math.random() * Math.max(1, pairs.length - PRE - fwd - 45));
+      var slice = pairs.slice(s, s + PRE + fwd + 1);
       var dts = slice.map(function (p) { return p[0]; });
       var legA = buildLeg(a, state.stocks[a.c], slice.map(function (p) { return p[1]; }), PRE);
       var legB = buildLeg(b, state.stocks[b.c], slice.map(function (p) { return p[2]; }), PRE);
-      if (Math.abs(legA.fwd - legB.fwd) < 5) continue;
+      if (Math.abs(legA.fwd - legB.fwd) < minSpread) continue;
 
-      state.round = { sec: a.s, mkt: a.m, dts: dts, dtT0: dts[PRE], dtEnd: dts[PRE + FWD], A: legA, B: legB };
+      state.round = { sec: a.s, mkt: a.m, fwd: fwd, hzLbl: fwd === 20 ? '1个月 (20D)' : '3个月 (60D)', dts: dts, dtT0: dts[PRE], dtEnd: dts[PRE + fwd], A: legA, B: legB };
       state.revealed = false;
       renderRound();
       return;
     }
   }
 
-  function renderCard(label, obj, color) {
+  function renderCard(label, obj, color, hzLbl) {
     var stp = obj.setup;
     var title = state.revealed
-      ? (label + '：' + obj.it.n + ' (' + obj.it.c + ') · 后续 6M ' + fmtSgn(obj.fwd))
+      ? (label + '：' + obj.it.n + ' (' + obj.it.c + ') · 后 ' + hzLbl + ' ' + fmtSgn(obj.fwd))
       : ('匿名标的 ' + label + '（' + obj.it.m + ' · ' + obj.it.s + ' · 纯 PIT 技术卡）');
     return '<div class="clue" style="padding:13px 15px;border-top:3px solid ' + color + '">' +
       '<div style="font-size:14.5px;font-weight:800;margin-bottom:9px;color:' + color + '">' + title + '</div>' +
@@ -89,13 +91,13 @@
       '</div></div>';
   }
 
-  function renderLegChart(chartId, obj, dts) {
+  function renderLegChart(chartId, obj, dts, fwd) {
     var ch = getChart(chartId);
     if (!ch) return;
-    var visN = state.revealed ? PRE + FWD + 1 : PRE + 1;
+    var visN = state.revealed ? PRE + fwd + 1 : PRE + 1;
     var xLbls = dts.map(function (d, i) { return state.revealed ? d.slice(2) : (i <= PRE ? ('D' + (i + 1)) : ('+' + (i - PRE) + 'D')); });
-    var ohlcVis = obj.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
-    var amtVis = obj.amts.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
+    var ohlcVis = obj.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
+    var amtVis = obj.amts.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
     var markLines = [
       { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.5 }, label: { formatter: 'T0', color: '#3b82f6', fontSize: 10 } }
     ];
@@ -114,13 +116,13 @@
     if (!r) return;
     document.getElementById('roundTitle').textContent = state.revealed
       ? ('擂台揭晓：' + r.A.it.n + ' (' + fmtSgn(r.A.fwd) + ') vs ' + r.B.it.n + ' (' + fmtSgn(r.B.fwd) + ') · 相对超额 ' + fmtSgn(r.A.fwd - r.B.fwd))
-      : ('同行业纯 PIT 日 K 对决 [' + r.mkt + ' · ' + r.sec + ']：对比两张日 K 蜡烛图与技术面强弱，盲选未来 6M 胜者');
-    document.getElementById('titleA').textContent = state.revealed ? ('标的 A：' + r.A.it.n + ' (' + r.A.it.c + ') · 后续 6M ' + fmtSgn(r.A.fwd)) : '标的 A · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD / RSI';
-    document.getElementById('titleB').textContent = state.revealed ? ('标的 B：' + r.B.it.n + ' (' + r.B.it.c + ') · 后续 6M ' + fmtSgn(r.B.fwd)) : '标的 B · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD / RSI';
+      : ('同行业纯 PIT 日 K 对决 [' + r.mkt + ' · ' + r.sec + ']：对比两张日 K 蜡烛图与技术面强弱，盲选未来 ' + r.hzLbl + ' 胜者');
+    document.getElementById('titleA').textContent = state.revealed ? ('标的 A：' + r.A.it.n + ' (' + r.A.it.c + ') · 后 ' + r.hzLbl + ' ' + fmtSgn(r.A.fwd)) : '标的 A · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD / RSI';
+    document.getElementById('titleB').textContent = state.revealed ? ('标的 B：' + r.B.it.n + ' (' + r.B.it.c + ') · 后 ' + r.hzLbl + ' ' + fmtSgn(r.B.fwd)) : '标的 B · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD / RSI';
 
-    document.getElementById('battleCards').innerHTML = renderCard('A', r.A, '#12874a') + renderCard('B', r.B, '#2b5f8a');
-    renderLegChart('chartPairA', r.A, r.dts);
-    renderLegChart('chartPairB', r.B, r.dts);
+    document.getElementById('battleCards').innerHTML = renderCard('A', r.A, '#12874a', r.hzLbl) + renderCard('B', r.B, '#2b5f8a', r.hzLbl);
+    renderLegChart('chartPairA', r.A, r.dts, r.fwd);
+    renderLegChart('chartPairB', r.B, r.dts, r.fwd);
 
     document.getElementById('btnPickA').disabled = state.revealed;
     document.getElementById('btnPickB').disabled = state.revealed;
@@ -152,7 +154,8 @@
     WBCoach.renderCoach('coachBox', {
       win: win,
       setup: ws,
-      verdict: (win ? '✅ 同业配对胜出！' : '❌ 选错领跑标的！') + ' 胜者 ' + winner + ' (' + winObj.it.n + ') 6M 跑赢 ' + fmtSgn(Math.abs(spread)),
+      horizonDays: r.fwd,
+      verdict: (win ? '✅ 同业配对胜出！' : '❌ 选错领跑标的！') + ' 胜者 ' + winner + ' (' + winObj.it.n + ') 未来 ' + r.hzLbl + ' 跑赢 ' + fmtSgn(Math.abs(spread)),
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: winObj.it.c,
       summary: '在 ' + r.dtT0 + ' → ' + r.dtEnd + ' 期间，<b>' + r.A.it.n + '</b> 录得 ' + fmtSgn(r.A.fwd) + '，<b>' + r.B.it.n + '</b> 录得 ' + fmtSgn(r.B.fwd) + '，多空配对超额 <b>' + fmtSgn(spread) + '</b>。<br/><span style="color:var(--ink3);font-size:11.5px">注：为杜绝未来函数，决策前仅展示 T0 纯历史技术面；当前参考快照 ROE：' + r.A.it.n + ' ' + fmt(r.A.roeNow, 1) + '% vs ' + r.B.it.n + ' ' + fmt(r.B.roeNow, 1) + '%。</span>',
       logic: [
@@ -187,6 +190,13 @@
     document.getElementById('btnPickA').onclick = function () { submit('A'); };
     document.getElementById('btnPickB').onclick = function () { submit('B'); };
     document.getElementById('btnNext').onclick = pickRound;
+    document.querySelectorAll('#hzBar .pill').forEach(function (b) {
+      b.onclick = function () {
+        document.querySelectorAll('#hzBar .pill').forEach(function (x) { x.classList.toggle('on', x === b); });
+        state.fwd = Number(b.getAttribute('data-h')) || 20;
+        pickRound();
+      };
+    });
     WBCoach.mountIndicatorBar('indBar', state.ind, renderRound);
     window.addEventListener('desk-theme-change', renderRound);
     window.addEventListener('desk-updown-change', renderRound);
