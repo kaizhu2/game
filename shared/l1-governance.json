@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31 20:30",
+  "updated_at": "2026-12-31 20:48",
   "schema_version": "1.1",
   "health": {
     "quiz": {
@@ -63,6 +63,13 @@
       "status": "ok",
       "cadence": "weekly",
       "updated_at": "2026-12-31 20:27",
+      "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
+    },
+    "radar": {
+      "title": "实战看图决策台",
+      "status": "ok",
+      "cadence": "live",
+      "updated_at": "2026-12-31 20:45",
       "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
     }
   }

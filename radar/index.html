@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实战看图决策台 (RADAR) · WorkBuddy Game</title>
+<style>
+.search-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.search-box{position:relative;flex:1 1 280px;max-width:440px}
+.search-box input{width:100%;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--ink);font:inherit;font-size:13.5px;outline:none}
+.search-box input:focus{border-color:var(--blue);background:var(--panel)}
+.ac-drop{position:absolute;left:0;right:0;top:40px;z-index:80;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.14);max-height:280px;overflow-y:auto;display:none}
+.ac-drop.open{display:block}
+.ac-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--line2)}
+.ac-item:last-child{border-bottom:none}
+.ac-item:hover{background:var(--panel2)}
+.ac-code{font-weight:800;color:var(--blue);min-width:78px;font-variant-numeric:tabular-nums}
+.ac-mkt{font-size:10.5px;padding:1px 6px;border-radius:5px;background:var(--panel2);color:var(--ink3);font-weight:700}
+
+.wl-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:9px}
+.wl-chip{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--ink2);font-size:11.5px;font-weight:600;cursor:pointer;transition:.14s}
+.wl-chip:hover,.wl-chip.on{border-color:var(--blue);color:var(--blue);background:rgba(43,95,138,.10)}
+
+.res-banner{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 18px;border-radius:12px;border:1px solid var(--line);border-left:5px solid var(--blue);background:var(--panel);box-shadow:var(--shadow);margin-bottom:14px}
+.res-banner.bull{border-left-color:#12874a}
+.res-banner.bear{border-left-color:#c8322b}
+.res-banner.div{border-left-color:#d97706}
+.res-quote{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.res-name{font-size:18px;font-weight:800}
+.res-px{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.res-chg{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.res-tag{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800}
+.res-tag.bull{background:rgba(18,135,74,.14);color:#12874a}
+.res-tag.bear{background:rgba(200,50,43,.14);color:#c8322b}
+.res-tag.div{background:rgba(217,119,6,.15);color:#b45309}
+.res-tag.neut{background:rgba(100,116,139,.14);color:var(--ink2)}
+.res-advice{flex:1 1 100%;font-size:12.5px;color:var(--ink2);line-height:1.55;padding-top:6px;border-top:1px dashed var(--line2)}
+
+.sig-panel{margin-top:12px;padding:14px 16px;border-radius:11px;border:1px solid var(--line);background:var(--panel2)}
+.sig-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px dashed var(--line);margin-bottom:12px}
+.tier-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:999px;font-size:13.5px;font-weight:800}
+.tier-q5{background:rgba(18,135,74,.16);color:#12874a;border:1px solid rgba(18,135,74,.35)}
+.tier-q4{background:rgba(16,185,129,.12);color:#0f766e;border:1px solid rgba(16,185,129,.30)}
+.tier-q3{background:rgba(100,116,139,.14);color:var(--ink2);border:1px solid var(--line)}
+.tier-q2{background:rgba(234,88,12,.13);color:#c2410c;border:1px solid rgba(234,88,12,.30)}
+.tier-q1{background:rgba(200,50,43,.15);color:#c8322b;border:1px solid rgba(200,50,43,.35)}
+
+.prob-kpis{display:flex;flex-wrap:wrap;gap:16px;margin-left:auto}
+.pk{min-width:92px}
+.pk .pkl{font-size:10.5px;color:var(--ink3);font-weight:600}
+.pk .pkv{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+
+.sig-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+@media(max-width:960px){.sig-grid{grid-template-columns:1fr}}
+.sig-box{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 13px;min-width:0}
+.sig-box h4{margin:0 0 8px;font-size:12px;font-weight:800;color:var(--blue);display:flex;align-items:center;justify-content:space-between}
+
+.fc-row{display:grid;grid-template-columns:138px 1fr 64px;gap:8px;align-items:center;font-size:11.5px;padding:3px 0;border-bottom:1px dashed var(--line2)}
+.fc-row:last-child{border-bottom:none}
+.fc-name{font-weight:600;color:var(--ink);white-space:nowrap}
+.fc-bar-wrap{height:8px;border-radius:999px;background:var(--panel2);position:relative;overflow:hidden}
+.fc-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
+.fc-fill{position:absolute;top:0;bottom:0;border-radius:999px}
+.fc-val{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;font-size:11px}
+
+.combo-chip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:7px;background:var(--panel2);border:1px solid var(--line2);margin-bottom:6px;font-size:11.5px}
+.combo-chip.hit-bull{border-color:rgba(18,135,74,.38);background:rgba(18,135,74,.07)}
+.combo-chip.hit-bear{border-color:rgba(200,50,43,.38);background:rgba(200,50,43,.07)}
+
+.plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.plan-cell{background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:7px 9px}
+.plan-cell .pl{font-size:10.5px;color:var(--ink3);font-weight:600}
+.plan-cell .pv{font-size:13.5px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:1px}
+.plan-cell .ps{font-size:10.5px;color:var(--ink3)}
+
+.scrub-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line2);margin-bottom:8px;font-size:12px}
+.scrub-bar input[type="range"]{flex:1 1 200px;accent-color:var(--blue);cursor:pointer}
+
+details.method-fold{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;box-shadow:var(--shadow)}
+details.method-fold summary{cursor:pointer;font-weight:800;font-size:13.5px;color:var(--blue);list-style:none;display:flex;align-items:center;justify-content:space-between}
+details.method-fold summary::-webkit-details-marker{display:none}
+.method-body{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.src-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(43,95,138,.11);color:var(--blue);font-weight:700}
+</style>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>实战看图决策台</span></a>
+    <nav><a class="on" href="index.html">10 · 实时日K (20D) × 日内分时双模型决策</a></nav>
+    <div class="asof" id="asof">加载模型中…</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="ctrl-card">
+    <div class="search-bar">
+      <div class="search-box">
+        <input id="tickerInput" type="text" autocomplete="off" placeholder="输入任意 A/港/美股代码或中文名（如 NVDA / 00700 / 600519 / 宁德时代）回车查询">
+        <div id="acDrop" class="ac-drop"></div>
+      </div>
+      <button id="btnGo" class="act-btn primary" type="button" style="height:36px;padding:0 16px">实时看图 &amp; 诊断</button>
+      <button id="btnRefresh" class="btn-sm" type="button" style="height:36px;padding:0 13px">↻ 刷新实盘</button>
+      <button id="btnStar" class="btn-sm" type="button" style="height:36px;padding:0 13px">☆ 收藏自选</button>
+      <a id="btnDes" class="btn-sm" href="https://kaizhu2.github.io/tools/des/?code=NVDA" target="_blank" rel="noopener" style="height:36px;padding:0 13px;text-decoration:none">DES 研报 →</a>
+    </div>
+    <div class="wl-row" id="wlRow"></div>
+  </div>
+
+  <!-- Top Multi-Timeframe Resonance Summary Banner -->
+  <div id="resBanner" class="res-banner">
+    <div class="res-quote">
+      <span class="res-name" id="qName">正在连接实时行情…</span>
+      <span class="res-px" id="qPx">—</span>
+      <span class="res-chg" id="qChg">—</span>
+      <span class="src-pill" id="qSrc">初始化</span>
+    </div>
+    <span class="res-tag neut" id="resTag" style="margin-left:auto">待计算</span>
+    <div class="res-advice" id="resAdvice">输入任意 A / 港 / 美股代码，系统将同步拉取最新日 K 与当日分时图，运行严格样本外（OOS）校准的双周期融合模型输出涨跌概率、归因拆解与 ATR 风控交易计划。</div>
+  </div>
+
+  <!-- CHART 1: REAL-TIME DAILY K-LINE + 20D MODEL VERDICT -->
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="dailyTitle">一、实时日 K 线走势（近 120 交易日 · 含当日最新价融合）</h2>
+      <div class="pill-bar" id="dailyIndBar">
+        <button class="btn-sm on" data-dind="ma" type="button">MA5/20/60</button>
+        <button class="btn-sm on" data-dind="boll" type="button">BOLL(20,2σ)</button>
+        <button class="btn-sm on" data-dind="macd" type="button">MACD</button>
+        <button class="btn-sm on" data-dind="rsi" type="button">RSI(14)</button>
+        <button class="btn-sm on" data-dind="stop" type="button">2×ATR 止损线</button>
+      </div>
+    </div>
+    <div id="chartDaily" class="chart-main" style="height:460px"></div>
+    <div id="dailySignalPanel" class="sig-panel">加载日 K 20D 模型预测中…</div>
+  </div>
+
+  <!-- CHART 2: REAL-TIME INTRADAY TAPE + INTRADAY FUSION MODEL VERDICT -->
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="intraTitle">二、实时日内分时走势（5m 分时均价线 / K 线 · 融合日线背景）</h2>
+      <div class="pill-bar" id="intraModeBar">
+        <button class="btn-sm on" data-iv="tape" type="button">📈 分时均价线</button>
+        <button class="btn-sm" data-iv="candle" type="button">🕯 5m K 线</button>
+        <button class="btn-sm on" data-iind="vwap" type="button">VWAP ±1σ/±2σ</button>
+        <button class="btn-sm on" data-iind="orb" type="button">ORB-30m / 昨高低</button>
+        <button class="btn-sm on" data-iind="rsi" type="button">5m RSI(14)</button>
+      </div>
+    </div>
+    <div class="scrub-bar" id="scrubBar">
+      <span style="font-weight:700;color:var(--blue)">⏱ 盘中时间滑块：</span>
+      <input id="scrubRange" type="range" min="15" max="78" value="78">
+      <span id="scrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;min-width:110px">最新实时</span>
+      <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--ink2)">
+        <input id="chkVerify" type="checkbox" checked> 拖动回放时显示事后真实走势对照
+      </label>
+      <button id="btnScrubNow" class="btn-sm" type="button">回到最新</button>
+    </div>
+    <div id="chartIntraday" class="chart-main" style="height:490px"></div>
+    <div id="intraSignalPanel" class="sig-panel">加载日内分时融合模型预测中…</div>
+  </div>
+
+  <!-- COLLAPSIBLE FULL QUANT MODEL & DECISION PLAYBOOK -->
+  <details class="method-fold">
+    <summary>
+      <span>📊 双周期模型样本外（OOS）实证验证与完整投资决策手册（点击展开）</span>
+      <span style="font-size:11.5px;color:var(--ink3);font-weight:600">严格 PIT · IS→OOS 零前视</span>
+    </summary>
+    <div class="method-body" id="methodBody">加载模型统计中…</div>
+  </details>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
