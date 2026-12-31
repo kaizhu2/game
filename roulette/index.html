@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>财报轮盘赌 (Earnings Roulette) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>财报轮盘赌 (Earnings Roulette)</span></a>
+    <nav><a class="on" href="index.html">04 · 财报前夕博弈与反直觉教学</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+    <div id="deskToggles">
+      <button id="themeToggle" type="button">☾ 夜间</button>
+      <button id="updownToggle" type="button">● 港美色·绿涨</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="kpi-grid cols-4" id="statKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">加载真实 20 季财报事件库中…</h2>
+      <span class="sec-sub">财报前 3M 走势 + 期权隐含波动 + 空头拥挤度，押注财报周 5 日反应（专治“无脑赌财报”）</span>
+    </div>
+    <div class="clue-grid" id="clueGrid"></div>
+    <div id="chartRoul" class="chart-main"></div>
+    <div class="act-bar">
+      <button id="btnUp" class="act-btn long" type="button">🚀 财报大涨 (&gt; +3%)</button>
+      <button id="btnMid" class="act-btn flat" type="button">😐 预期兑现 / 震荡 (±3% 内)</button>
+      <button id="btnDn" class="act-btn short" type="button">💥 大跌 / 利好出尽见光死 (&lt; -3%)</button>
+      <button id="btnNext" class="act-btn next" type="button" style="display:none">下一场财报 →</button>
+    </div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>接飞刀挑战 (Knife Catcher) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>接飞刀挑战 (Knife Catcher)</span></a>
+    <nav><a class="on" href="index.html">02 · 价值陷阱 vs 黄金坑</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+    <div id="deskToggles">
+      <button id="themeToggle" type="button">☾ 夜间</button>
+      <button id="updownToggle" type="button">● 港美色·绿涨</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="ctrl-card">
+    <div class="ctrl-top">
+      <span class="ctrl-lbl">腰斩题库筛选（均满足高点回撤 &gt; 40%）</span>
+      <div class="pill-bar" id="mktBar">
+        <button class="pill on" data-m="ALL" type="button">全三地腰斩池</button>
+        <button class="pill" data-m="US" type="button">美股 US</button>
+        <button class="pill" data-m="HK" type="button">港股 HK</button>
+        <button class="pill" data-m="A" type="button">A 股</button>
+      </div>
+      <span style="margin-left:auto;font-size:11.5px;color:var(--ink3)">判断未来 1 年（+52W）是深 V 反转还是继续腰斩</span>
+    </div>
+  </div>
+
+  <div class="kpi-grid cols-4" id="statKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">正在筛选历史上腰斩（回撤 &gt;40%）的真实案例…</h2>
+      <span class="sec-sub">揭晓未来 1 年真实走势，叠加 MA20 底部反转线 + 腰斩支撑/反弹阻力线</span>
+    </div>
+    <div class="clue-grid" id="clueGrid"></div>
+    <div id="chartKnife" class="chart-main"></div>
+    <div class="act-bar">
+      <button id="btnBuy" class="act-btn long" type="button">💎 黄金坑 · 勇敢抄底 (+1)</button>
+      <button id="btnSkip" class="act-btn flat" type="button">🛡 看不清 · 谨慎观望 (0)</button>
+      <button id="btnTrap" class="act-btn short" type="button">☠ 价值陷阱 · 避坑/做空 (-1)</button>
+      <button id="btnNext" class="act-btn next" type="button" style="display:none">下一把飞刀 →</button>
+    </div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

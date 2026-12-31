@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>财务破案 Stock Wordle (猜猜我是谁) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>财务破案 · Stock Wordle</span></a>
+    <nav><a class="on" href="index.html">07 · 猜猜我是哪只明星股</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+    <div id="deskToggles">
+      <button id="themeToggle" type="button">☾ 夜间</button>
+      <button id="updownToggle" type="button">● 港美色·绿涨</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="kpi-grid cols-4" id="statKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">加载明星蓝筹股档案库中…</h2>
+      <span class="sec-sub">开局 3 条线索，每猜错一次解锁 1 条新财务/行情线索，最多 6 次机会！</span>
+    </div>
+
+    <div class="clue-grid" id="clueGrid"></div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0;position:relative">
+      <div style="position:relative;flex:1 1 280px;max-width:420px">
+        <input id="guessInp" type="text" autocomplete="off" placeholder="输入明星股代码或中文/英文简称（如 NVDA / 腾讯 / 茅台）" style="width:100%;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--ink);font:inherit">
+        <div id="guessDd" style="position:absolute;left:0;right:0;top:40px;max-height:240px;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 26px rgba(0,0,0,.15);z-index:80;display:none;padding:4px"></div>
+      </div>
+      <button id="btnGiveUp" class="act-btn flat" type="button">🏳 直接揭晓答案</button>
+      <button id="btnNext" class="act-btn next" type="button" style="display:none">下一宗悬案 →</button>
+    </div>
+
+    <div id="guessLog" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
+
+    <div id="chartWordle" class="chart-main"></div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

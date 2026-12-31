@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>钻石手 vs 纸手测试 (Diamond Hands) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>钻石手 vs 纸手测试</span></a>
+    <nav><a class="on" href="index.html">06 · 处置效应模拟器</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+    <div id="deskToggles">
+      <button id="themeToggle" type="button">☾ 夜间</button>
+      <button id="updownToggle" type="button">● 港美色·绿涨</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="kpi-grid cols-4" id="liveKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">正在抽取真实大牛股 / 大熊股极压测试…</h2>
+      <span class="sec-sub" id="roundSub">遇到暴跌周或浮盈回调时，你是“赚一点就跑”还是“亏惨了死扛”？</span>
+    </div>
+    <div id="alertBar" class="clue" style="margin-bottom:10px;font-size:13px;font-weight:700"></div>
+    <div id="chartDia" class="chart-main"></div>
+    <div class="act-bar">
+      <button id="btnHold" class="act-btn long" type="button">💎 钻石手 · 继续死拿 (+4周)</button>
+      <button id="btnExit" class="act-btn short" type="button">✋ 纸手 · 立刻止损 / 落袋为安</button>
+      <button id="btnNext" class="act-btn next" type="button" style="display:none">下一场心理测试 →</button>
+    </div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2>交易心理学 5 维雷达（止损果断度 vs 拿牛股耐力）</h2>
+      <span class="sec-sub">随局数累积实时更新你的行为金融防线</span>
+    </div>
+    <div id="chartRadar" class="chart-sub"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

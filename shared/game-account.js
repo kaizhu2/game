@@ -1,0 +1,246 @@
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'wbgame_account_v1';
+  var TIERS = [
+    { min: 0,    max: 1049, name: '青铜散户',     en: 'Bronze',      color: '#a16207', icon: '🥉' },
+    { min: 1050, max: 1199, name: '白银交易员',   en: 'Silver',      color: '#64748b', icon: '🥈' },
+    { min: 1200, max: 1349, name: '黄金研究员',   en: 'Gold',        color: '#ca8a04', icon: '🥇' },
+    { min: 1350, max: 1499, name: '铂金基金经理', en: 'Platinum',    color: '#0284c7', icon: '💎' },
+    { min: 1500, max: 1699, name: '钻石投资总监', en: 'Diamond',     color: '#6366f1', icon: '💠' },
+    { min: 1700, max: 1899, name: '大师对冲舵手', en: 'Master',      color: '#9333ea', icon: '👑' },
+    { min: 1900, max: 9999, name: '传奇索罗斯级', en: 'Grandmaster', color: '#dc2626', icon: '🔥' }
+  ];
+
+  function defaultAccount() {
+    return {
+      nickname: '买方交易员',
+      elo: 1200,
+      peakElo: 1200,
+      rounds: 0,
+      wins: 0,
+      streak: 0,
+      bestStreak: 0,
+      eloHist: [1200],
+      byGame: {},
+      createdAt: new Date().toISOString().slice(0, 10)
+    };
+  }
+
+  function load() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (raw && typeof raw.elo === 'number') {
+        raw.byGame = raw.byGame || {};
+        raw.eloHist = Array.isArray(raw.eloHist) ? raw.eloHist : [raw.elo];
+        return raw;
+      }
+    } catch (e) {}
+    return defaultAccount();
+  }
+
+  function save(acc) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(acc)); } catch (e) {}
+    renderHeaderBadge();
+    try { window.dispatchEvent(new CustomEvent('wbgame-account-change', { detail: acc })); } catch (e) {}
+  }
+
+  function getTier(elo) {
+    for (var i = TIERS.length - 1; i >= 0; i--) {
+      if (elo >= TIERS[i].min) return TIERS[i];
+    }
+    return TIERS[0];
+  }
+
+  function getNextTier(elo) {
+    for (var i = 0; i < TIERS.length; i++) {
+      if (elo < TIERS[i].min) return TIERS[i];
+    }
+    return null;
+  }
+
+  function recordResult(opts) {
+    var acc = load();
+    var gid = opts.gameId || 'quiz';
+    var score = typeof opts.score === 'number' ? Math.max(0, Math.min(1, opts.score)) : (opts.win ? 1 : 0);
+    var expected = 1 / (1 + Math.pow(10, (1250 - acc.elo) / 400));
+    var K = acc.rounds < 15 ? 32 : 24;
+    var bonus = typeof opts.bonus === 'number' ? opts.bonus : 0;
+    var delta = Math.round(K * (score - expected) + bonus);
+    if (score >= 0.75 && delta < 4) delta = 4;
+    if (score <= 0.25 && delta > -4) delta = -4;
+
+    acc.elo = Math.max(800, acc.elo + delta);
+    if (acc.elo > acc.peakElo) acc.peakElo = acc.elo;
+    acc.rounds += 1;
+    if (score >= 0.5) {
+      acc.wins += 1;
+      acc.streak += 1;
+      if (acc.streak > acc.bestStreak) acc.bestStreak = acc.streak;
+    } else {
+      acc.streak = 0;
+    }
+    acc.eloHist.push(acc.elo);
+    if (acc.eloHist.length > 200) acc.eloHist = acc.eloHist.slice(-200);
+
+    var g = acc.byGame[gid] || { rounds: 0, wins: 0, eloDelta: 0, bestPnl: -999 };
+    g.rounds += 1;
+    if (score >= 0.5) g.wins += 1;
+    g.eloDelta += delta;
+    if (typeof opts.pnl === 'number' && opts.pnl > g.bestPnl) g.bestPnl = +opts.pnl.toFixed(1);
+    acc.byGame[gid] = g;
+    save(acc);
+    return { delta: delta, elo: acc.elo, tier: getTier(acc.elo), acc: acc };
+  }
+
+  function ensureModal() {
+    if (document.getElementById('wbAccBackdrop')) return;
+    var div = document.createElement('div');
+    div.id = 'wbAccBackdrop';
+    div.className = 'acc-backdrop';
+    div.innerHTML =
+      '<div class="acc-modal">' +
+        '<h3><span>个人投研账户 &amp; ELO 段位</span><button id="wbAccClose" class="btn-sm" type="button">关闭</button></h3>' +
+        '<div class="acc-row"><span style="font-size:12px;color:var(--ink3)">交易员昵称</span><input id="wbAccNick" type="text" maxlength="20"><button id="wbAccSaveNick" class="btn-sm" type="button">保存</button></div>' +
+        '<div id="wbAccBody"></div>' +
+        '<div class="acc-row" style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)">' +
+          '<button id="wbAccExport" class="btn-sm" type="button">导出存档 JSON</button>' +
+          '<button id="wbAccImportBtn" class="btn-sm" type="button">导入存档</button>' +
+          '<input id="wbAccImportFile" type="file" accept=".json" style="display:none">' +
+          '<button id="wbAccReset" class="btn-sm" type="button" style="margin-left:auto;color:#c8322b">重置段位</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(div);
+    div.addEventListener('click', function (e) { if (e.target === div) div.classList.remove('open'); });
+    document.getElementById('wbAccClose').onclick = function () { div.classList.remove('open'); };
+    document.getElementById('wbAccSaveNick').onclick = function () {
+      var v = (document.getElementById('wbAccNick').value || '').trim();
+      if (!v) return;
+      var acc = load();
+      acc.nickname = v;
+      save(acc);
+      refreshModal();
+    };
+    document.getElementById('wbAccExport').onclick = function () {
+      var blob = new Blob([JSON.stringify(load(), null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'workbuddy_game_account.json';
+      a.click();
+    };
+    document.getElementById('wbAccImportBtn').onclick = function () { document.getElementById('wbAccImportFile').click(); };
+    document.getElementById('wbAccImportFile').onchange = function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var obj = JSON.parse(rd.result);
+          if (typeof obj.elo === 'number') { save(obj); refreshModal(); }
+        } catch (err) {}
+      };
+      rd.readAsText(f);
+    };
+    document.getElementById('wbAccReset').onclick = function () {
+      if (!confirm('确认重置个人 ELO 积分与全部 8 个游戏战绩？')) return;
+      save(defaultAccount());
+      refreshModal();
+    };
+  }
+
+  function refreshModal() {
+    var acc = load();
+    var tier = getTier(acc.elo);
+    var next = getNextTier(acc.elo);
+    var pct = next ? Math.max(0, Math.min(100, Math.round((acc.elo - tier.min) / Math.max(1, next.min - tier.min) * 100))) : 100;
+    var wr = acc.rounds ? (acc.wins / acc.rounds * 100).toFixed(1) + '%' : '—';
+    document.getElementById('wbAccNick').value = acc.nickname;
+    var gNames = { quiz: '蒙眼K线', knife: '接飞刀', pair: '二选一擂台', roulette: '财报轮盘', sprint: '60秒牛熊', diamond: '钻石手', wordle: '财务破案', draft: '风格选秀' };
+    var rows = Object.keys(gNames).map(function (k) {
+      var g = acc.byGame[k] || { rounds: 0, wins: 0, eloDelta: 0 };
+      var gwr = g.rounds ? (g.wins / g.rounds * 100).toFixed(0) + '%' : '—';
+      return '<tr><td>' + gNames[k] + '</td><td>' + g.rounds + '</td><td>' + gwr + '</td><td style="color:' + (g.eloDelta >= 0 ? '#12874a' : '#c8322b') + ';font-weight:700">' + (g.eloDelta >= 0 ? '+' : '') + g.eloDelta + '</td></tr>';
+    }).join('');
+
+    document.getElementById('wbAccBody').innerHTML =
+      '<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">' +
+        '<span style="font-size:22px;font-weight:800;color:' + tier.color + '">' + tier.icon + ' ' + tier.name + '</span>' +
+        '<span style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums">ELO ' + acc.elo + '</span>' +
+        '<span style="font-size:12px;color:var(--ink3);margin-left:auto">历史最高 ' + acc.peakElo + ' · 连胜 ' + acc.streak + ' (纪录 ' + acc.bestStreak + ')</span>' +
+      '</div>' +
+      '<div class="acc-bar-wrap"><div class="acc-bar-fill" style="width:' + pct + '%"></div></div>' +
+      '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:12px">' +
+        (next ? ('距离下一段位 <b>' + next.name + ' (' + next.min + ')</b> 还差 ' + (next.min - acc.elo) + ' 分') : '已达最高传奇段位！') +
+        ' · 总场次 <b>' + acc.rounds + '</b> · 综合胜率 <b>' + wr + '</b>' +
+      '</div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>训练项目</th><th>局数</th><th>胜率</th><th>累计 ELO</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function openModal() {
+    ensureModal();
+    refreshModal();
+    document.getElementById('wbAccBackdrop').classList.add('open');
+  }
+
+  function renderHeaderBadge() {
+    var acc = load();
+    var tier = getTier(acc.elo);
+    var holder = document.getElementById('eloBadgeBtn');
+    if (!holder) {
+      var toggles = document.getElementById('deskToggles');
+      if (!toggles) return;
+      holder = document.createElement('button');
+      holder.id = 'eloBadgeBtn';
+      holder.type = 'button';
+      holder.className = 'elo-pill';
+      holder.title = '查看个人投研账户与 ELO 段位';
+      holder.onclick = openModal;
+      toggles.insertBefore(holder, toggles.firstChild);
+    }
+    holder.innerHTML = '<span class="tier-dot" style="background:' + tier.color + '"></span><span>' + tier.icon + ' ' + acc.nickname + ' · ' + tier.name + ' (' + acc.elo + ')</span>';
+  }
+
+  // Unified Data Fetcher reading live data from kaizhu2/tools (same-origin on GitHub Pages)
+  var CACHE = {};
+  function toolsUrls(relPath) {
+    return [
+      '../tools/' + relPath,
+      'https://kaizhu2.github.io/tools/' + relPath
+    ];
+  }
+  function fetchToolsJSON(relPath) {
+    if (CACHE[relPath]) return CACHE[relPath];
+    var p = (window.WBFetch && WBFetch.fetchJSON)
+      ? WBFetch.fetchJSON(toolsUrls(relPath), { timeoutMs: 15000 })
+      : fetch('https://kaizhu2.github.io/tools/' + relPath).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    CACHE[relPath] = p;
+    return p;
+  }
+  function fetchToolsBin(relPath) {
+    if (CACHE[relPath]) return CACHE[relPath];
+    var urls = toolsUrls(relPath);
+    var p = fetch(urls[0]).then(function (r) {
+      if (r.ok) return r.arrayBuffer();
+      return fetch(urls[1]).then(function (r2) { if (!r2.ok) throw new Error('HTTP ' + r2.status); return r2.arrayBuffer(); });
+    }).catch(function () {
+      return fetch(urls[1]).then(function (r2) { if (!r2.ok) throw new Error('HTTP ' + r2.status); return r2.arrayBuffer(); });
+    });
+    CACHE[relPath] = p;
+    return p;
+  }
+
+  window.WBGame = {
+    loadAccount: load,
+    saveAccount: save,
+    getTier: getTier,
+    getNextTier: getNextTier,
+    recordResult: recordResult,
+    openAccountModal: openModal,
+    renderHeaderBadge: renderHeaderBadge,
+    fetchToolsJSON: fetchToolsJSON,
+    fetchToolsBin: fetchToolsBin
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderHeaderBadge);
+  else renderHeaderBadge();
+})();

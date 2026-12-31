@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>股票二选一生死擂台 (Pair Battle) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>二选一生死擂台 (Pair Battle)</span></a>
+    <nav><a class="on" href="index.html">03 · 同行业盲选 PK</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+    <div id="deskToggles">
+      <button id="themeToggle" type="button">☾ 夜间</button>
+      <button id="updownToggle" type="button">● 港美色·绿涨</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="kpi-grid cols-4" id="statKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">正在匹配同行业双雄对决…</h2>
+      <span class="sec-sub">同一历史时点，盲选未来 6 个月（+26W）谁跑赢谁，测出你是基本面派还是动量派</span>
+    </div>
+
+    <div class="grid-2" id="battleCards"></div>
+
+    <div class="act-bar">
+      <button id="btnPickA" class="act-btn long" type="button">🅰 选标的 A 跑赢 B</button>
+      <button id="btnPickB" class="act-btn primary" type="button">🅱 选标的 B 跑赢 A</button>
+      <button id="btnNext" class="act-btn next" type="button" style="display:none">下一场对决 →</button>
+    </div>
+
+    <div id="chartPair" class="chart-main" style="margin-top:14px"></div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>60 秒穿越牛熊 (60s Sprint) · WorkBuddy Game</title>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>60 秒穿越牛熊 (Sprint)</span></a>
+    <nav><a class="on" href="index.html">05 · 极速资金沙盘与择时复盘</a></nav>
+    <div class="asof" id="asof">加载中…</div>
+    <div id="deskToggles">
+      <button id="themeToggle" type="button">☾ 夜间</button>
+      <button id="updownToggle" type="button">● 港美色·绿涨</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="ctrl-card">
+    <div class="ctrl-top">
+      <span class="ctrl-lbl">播放速度</span>
+      <div class="pill-bar" id="spdBar">
+        <button class="pill" data-ms="1500" type="button">慢速 (1.5s/周)</button>
+        <button class="pill on" data-ms="1000" type="button">标准 (1s/周)</button>
+        <button class="pill" data-ms="500" type="button">极速 (0.5s/周)</button>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+        <label style="font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px">
+          <input id="levToggle" type="checkbox"> 开启 2× 杠杆
+        </label>
+        <button id="btnStart" class="pill on" type="button">▶ 开始穿越</button>
+        <button id="btnNew" class="btn-sm" type="button">换一只行情</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="kpi-grid" id="liveKpis"></div>
+
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="roundTitle">准备就绪：100 万本金，52 周极速穿越真实牛熊行情</h2>
+      <span class="sec-sub" id="roundSub">实时观察 K 线与 MA10/MA20，结束后对比「你的净值 vs 躺平买入持有 vs 均线量化信号」</span>
+    </div>
+    <div id="chartSprint" class="chart-main"></div>
+    <div class="act-bar">
+      <button id="btnBuy" class="act-btn long" type="button">🔼 买入 / 加仓 (+50%)</button>
+      <button id="btnTrim" class="act-btn flat" type="button">🔽 减仓 (-50%)</button>
+      <button id="btnFlat" class="act-btn short" type="button">⏹ 全部清仓 (0%)</button>
+    </div>
+    <div id="coachBox" style="display:none"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
