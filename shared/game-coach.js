@@ -1,39 +1,133 @@
 (function () {
   'use strict';
 
-  // Verified 5Y Empirical Benchmark Stats (computed directly from 150-stock 5Y daily OHLCV & 20Q earnings DB)
+  // 100% Verified 5Y Empirical Benchmark Stats computed directly on game/data/daily_{US,HK,A}.json (150 leaders, n=7,918 60D samples)
+  var BASE_60D = '基准（全部 150 龙头任意 60D，n=7,918）：胜率 54.2%，均值 +5.03%，中位 +1.76%，盈亏比 1.56x';
   var EMPIRICAL = {
     bull_ma_macd: {
-      name: '均线多头 (MA20>MA60) + MACD 零轴上金叉',
-      stat: '5Y 实证（n=3,600）：未来 60 交易日胜率 55.4%，平均收益 +5.83%（中位 +2.01%）',
-      fit: '适用：景气度上行、成交额温和放大的主升趋势股。失效：高位放巨量滞涨或箱体震荡市（易反复假金叉）。'
+      name: '均线多头 (C>MA20>MA60) + MACD 零轴上多头',
+      stat: '5Y 实证（n=1,711）：未来 60D 胜率 56.5%，均值 +5.83%（中位 +2.18%，盈亏比 1.56x）；较基准（54.2% / +5.03%）具备温和顺势正期望。',
+      fit: '适用：均线斜率向上、MA20 乖离率 <8% 且成交额温和放大的主升段。失效：高位放巨量滞涨或箱体无趋势震荡市（易反复假金叉）。'
     },
     bear_ma_macd: {
-      name: '均线空头 (MA20<MA60) + MACD 零轴下弱势',
-      stat: '5Y 实证（n=3,028）：右侧多头溢价消失，空头段反抽常受压于 MA20/MA60',
-      fit: '适用：基本面下修或行业下行周期的右侧避险/止损。失效：流动性极端恐慌后的政策底 V 型暴力反转。'
+      name: '均线空头排列 (C<MA20<MA60) + MACD 零轴下弱势',
+      stat: '5Y 反直觉实证（n=1,489）：龙头股空头排列后 60D 仍有 56.0% 概率反弹（均值 +5.88%，中位 +2.49%）。说明对核心蓝筹「无脑顺空头追空」并不占优！',
+      fit: '买方纪律：空头排列首要价值是「规避左侧早接与控制多头仓位」；若要做空，必须叠加「放量破位 + 基本面下修」，避免在极端超卖处被均值回归轧空。'
     },
     boll_oversold: {
-      name: 'BOLL 下轨跌破 + 14D RSI < 30 超跌共振',
-      stat: '5Y 实证（n=411）：未来 60 交易日胜率 58.2%，平均收益 +9.43%（中位 +4.16%）',
-      fit: '适用：ROE 稳健、现金流健康的核心龙头遭遇短期情绪/流动性错杀。失效：盈利持续下修或财务暴雷的价值陷阱。'
+      name: 'BOLL 下轨跌破 + Wilder RSI(14) ≤ 32 超跌共振',
+      stat: '5Y 实证（n=236）：未来 60D 胜率 59.7%（超基准 +5.5pt），均值 +7.97%，中位 +4.19%（基准的 2.4 倍），盈亏比 1.79x，是全库显著度最高的左侧共振信号之一。',
+      fit: '适用：核心龙头因流动性/情绪错杀触发下轨极端偏离，且出现缩量止跌或长下影承接。失效：业绩断崖下修的下跌中继（需设 2×ATR 硬止损）。'
+    },
+    overbought_bias: {
+      name: '短线超买破除误区：Wilder RSI ≥ 72 + MA20 乖离率 ≥ +8%',
+      stat: '5Y 破除散户迷思（n=247）：60D 胜率 55.5%，均值高达 +9.81%（盈亏比 1.95x），但中位数仅 +1.76%——呈现显著右偏分化！',
+      fit: '科学解读：RSI>70 绝非「必跌做空」信号，强趋势龙头常进入高位钝化继续拉升；高乖离率的真实含义是「短线追高盈亏比恶化、回撤波动大」，正确做法是等回踩 MA5/MA20 再介入。'
+    },
+    macd_div: {
+      name: 'MACD 顶/底背离的真实统计边界',
+      stat: '5Y 实证：MACD 顶背离（n=306）后 60D 胜率 54.2%（+4.86%）；底背离（n=282）后 60D 胜率仅 50.0%（中位 -0.04%），单看背离常出现「背了又背」。',
+      fit: '买方用法：背离是「预警灯」而非「触发器」——顶背离需配合跌破 MA20 或放量长上影减仓；底背离必须等重新站上 MA20 确认趋势拐点再加仓。'
+    },
+    vol_breakout: {
+      name: '放量突破 60D 前高（5D/20D 量比 ≥ 1.4x）',
+      stat: '5Y 实证（n=38）：未来 60D 胜率 57.9%，均值 +5.35%（中位 +2.55%）；缩量假突破与窄幅布林假突破（n=57）均值仅 -0.17%。',
+      fit: '适用：突破当日实体阳线收盘站稳前高上方、量能温和持续放大且 3 日回踩不破颈线。失效：单日脉冲放巨量收长上影（资金借突破派发）。'
     },
     crash_right: {
       name: '腰斩股（回撤 >40%）右侧站回 MA20 确认法',
-      stat: '5Y 实证（n=170 vs 463）：站回 MA20 后 180D 均收益 +31.78%（中位 +14.75%），较 MA20 下方硬接（+25.48%）高出 +6.3% 超额',
-      fit: '适用：经历深度出清、底部放量换手且业绩预期企稳的困境反转股。失效：无成交额配合的缩量阴跌假反弹。'
+      stat: '5Y 实证：腰斩后站回 MA20 再介入（n=131）180D 胜率 64.1%、中位收益 +18.57%（均值 +29.67%）；仍在 MA20 下方硬接（n=270）胜率 57.4%、中位仅 +7.23%，右侧确认将中位收益抬升 +11.3pt！',
+      fit: '适用：经历充分杀估值/杀筹码、底部放量换手后重新站稳 MA20 的困境反转。失效：缩量阴跌通道中的弱反抽（未突破下降趋势线与 MA20）。'
     },
     pair_rel: {
-      name: '同行业配对（剔除板块 Beta：趋势 + ROE 质量共振）',
-      stat: '5Y 同业配对逻辑：剥离宏观与行业 Beta 后，6M 超额由「相对均线强弱 + ROE/增速质量差」共同主导',
-      fit: '适用：同板块龙头与二线标的分化期（强弱剪刀差扩大）。失效：板块整体暴力估值切换或政策突发反转导致低质超跌股逼空。'
+      name: '同行业配对（剥离板块 Beta：相对强弱 + 均线/动能剪刀差）',
+      stat: '多空配对核心：剥离大盘与行业 Beta 后，6M 超额取决于「相对价格强弱斜率 + 均线多空分化 + 量价资金流向」的综合优势。',
+      fit: '适用：同板块龙头与二线标的分化期（强弱剪刀差持续扩大）。失效：极端超跌低质股在政策/流动性反转时出现短期逼空切换。'
     },
     ern_pead: {
       name: '财报前抢跑过滤 + 公告后 PEAD 盈余漂移法',
-      stat: '20Q 实证（n=2,281 / 3,270）：财报前 1W 抢跑 ≥+4% 仍有 45.1% 概率公告周下跌（见光死）；财报周放量跳空 ≥+5% 后，次月 PEAD 延续胜率 55.5%（额外 +1.71%）',
-      fit: '适用：高机构覆盖度、业绩与指引双超预期且跳空伴随 2 倍以上成交额的龙头。失效：高 IV 分位 (>80%) 下利好提前透支的拥挤交易。'
+      stat: '20Q 实证（n=2,281 / 3,270）：财报前 1W 抢跑 ≥+4% 仍有 45.1% 概率公告周下跌（预期透支见光死）；财报周放量跳空 ≥+5% 后，次月 PEAD 延续胜率 55.5%（超额 +1.71%）。',
+      fit: '适用：财报前未过度透支、公告日放巨量跳空突破 ±1σ 波动走廊且 3 日不补缺的龙头。失效：前期涨幅过大叠加高波动率拥挤交易。'
+    },
+    sprint_timing: {
+      name: '日线高频择时 vs 机械均线 vs 买入持有（震荡磨损实证）',
+      stat: '5Y 实证（100D 窗口，n=3,341）：机械 MA5>MA20 策略均收益 +5.07%（胜率 50.5%，盈亏比 1.92x），低于躺平持有 +8.52%（胜率 56.8%，盈亏比 1.76x）约 -3.45%（震荡磨损税）。',
+      fit: '核心启示：均线择时的真正价值不是「每波都跑赢牛市」，而是以可控的震荡磨损换取「高盈亏比（1.92x vs 1.76x）与极端熊市保命」；切忌在无趋势横盘期加杠杆高频追涨杀跌。'
+    },
+    diamond_psych: {
+      name: '行为金融防线：用结构止损线（MA20/MA60）对抗处置效应',
+      stat: '处置效应（Shefrin & Statman）：散户倾向过早卖出盈利股（锁定确定感）却死扛亏损股（厌恶实现亏损），导致「小赚大亏」的负偏态分布。',
+      fit: '科学解法：将「情绪决定」替换为「结构规则」——只要未放量有效跌破 MA60 季线/2×ATR 止损位，允许盈利奔跑；一旦放量有效跌破且反抽受阻，机械执行止损。'
+    },
+    wordle_fp: {
+      name: '蓝筹财务指纹与股性映射（ROE × 毛利率 × 估值 × 弹性）',
+      stat: '买方基本面直觉：高 ROE + 高毛利通常对应宽护城河消费/软件/半导体龙头；低 PE + 高股息对应成熟现金牛；5Y 最大回撤刻画行业周期属性。',
+      fit: '训练目标：将核心标的的财务结构与 1 年日 K 趋势性格建立长期肌肉记忆，避免把周期股当成长股做右侧、或把成长股按静态 PE 误判为昂贵。'
+    },
+    draft_factor: {
+      name: '季度风格因子轮动与拥挤度均值回归',
+      stat: '机构多因子实证：单一热门风格在季度维度常受「拥挤度抬升 → 均值回归」冲击；将低相关风格（质量/自由现金流 + 预期上修 + 适度动量/低波）哑铃配置能显著提升风险调整后超额。',
+      fit: '适用：跨季度组合风格暴露管理与再平衡。失效：宏观利率/政策发生剧烈拐点时，全市场风格可能在 2–4 周内暴力切换。'
     }
   };
+
+  var GLOSSARY_ITEMS = [
+    {
+      k: 'MA 均线 (5/20/60) & 乖离率',
+      what: '黄线 MA5（短线节奏）、紫线 MA20（月线生命线）、蓝虚线 MA60（季线中期趋势）。',
+      read: '多头排列（价 > MA20 > MA60 且 MA20 向上）代表中期顺风；MA20 乖离率超过 +10% 表示短线拉升过快，追高盈亏比变差，宜等回踩 MA5/MA20。',
+      trap: '横盘震荡期均线缠绕，金叉死叉频繁失效——先看 MA20 斜率，斜率走平时降低均线信号权重。'
+    },
+    {
+      k: 'BOLL 布林带 (20, 2σ) & 带宽收口',
+      what: '中轨为 MA20，上下红/绿虚线为 ±2 倍 20 日标准差，刻画价格的统计波动走廊。',
+      read: '带宽极度收窄（20D 带宽分位 <25%）代表波动率压缩蓄势，往往孕育方向性变盘；股价跌破下轨 + RSI<32 是 5Y 实证高胜率（59.7%）超跌共振区。',
+      trap: '强趋势行情会「沿上轨漫步」或「沿下轨阴跌」，触及上轨绝不等于必须做空！'
+    },
+    {
+      k: 'MACD (12, 26, 9) & 顶底背离',
+      what: 'DIF（快线）与 DEA（慢线）衡量趋势加速度，红绿柱 = 2×(DIF-DEA) 衡量动能强弱。',
+      read: '零轴上方为多头主导区，零轴下为空头区；价格创新高而 DIF 走低为「顶背离」（上涨动能衰竭），价格创新低而 DIF 抬高为「底背离」。',
+      trap: '5Y 实证显示单看底背离胜率仅 50%（常「背了又背」），背离只能当预警，必须等价格站回/跌破 MA20 右侧确认。'
+    },
+    {
+      k: 'Wilder RSI (14)',
+      what: '采用经典 Wilder 指数平滑法计算近 14 日涨跌相对强弱（0–100），70/30 为常见参考线。',
+      read: 'RSI < 30 且伴随布林下轨/缩量止跌时，左侧反弹盈亏比显著改善；RSI 在 50 上方回踩不破 45 往往是强势股健康洗盘。',
+      trap: '破除「RSI>70 必跌做空」迷思：5Y 实证 RSI≥72 均值收益仍达 +9.81%，代表高动量而非必跌，应防追高而非逆势盲空。'
+    },
+    {
+      k: '成交额、OBV 与 K 线微结构',
+      what: '成交额反映真实资金参与度，5D/20D 量比 >1.3x 为放量；OBV 累计涨跌日成交量验证资金趋势。',
+      read: '健康上涨应「放量阳线突破、缩量阴线回踩」；低位放量长下影（锤子线）代表恐慌承接，高位放巨量长上影（射击之星）警惕资金派发。',
+      trap: '无量反弹（价涨 OBV 走平/下行）往往缺乏机构持续买盘，容易在 MA20/前高阻力位回落。'
+    },
+    {
+      k: 'ATR(14) 波动率与科学止损',
+      what: 'ATR（平均真实波幅）衡量日均正常波动幅度（含跳空），避免用固定百分比止损被正常震荡洗出。',
+      read: '机构常用「入场价 ± 2×ATR」或「关键支撑位下方 0.5×ATR」设止损，并要求潜在盈利空间 / 止损空间（盈亏比 R/R）≥ 1.5x。',
+      trap: '单笔信号胜率仅 55%–60%，真正决定长期曲线的是「看错时用 ATR/结构止损截断亏损，看对时拿住主升」。'
+    }
+  ];
+
+  // Track active ECharts instances for clean debounced resize
+  var ACTIVE_CHARTS = [];
+  var RESIZE_BOUND = false;
+  function registerChart(ch) {
+    if (!ch) return;
+    if (ACTIVE_CHARTS.indexOf(ch) === -1) ACTIVE_CHARTS.push(ch);
+    if (!RESIZE_BOUND) {
+      RESIZE_BOUND = true;
+      var tmr = null;
+      window.addEventListener('resize', function () {
+        clearTimeout(tmr);
+        tmr = setTimeout(function () {
+          ACTIVE_CHARTS = ACTIVE_CHARTS.filter(function (c) { return c && !c.isDisposed(); });
+          ACTIVE_CHARTS.forEach(function (c) { try { c.resize(); } catch (e) {} });
+        }, 110);
+      });
+    }
+  }
 
   function sma(arr, n) {
     return arr.map(function (_, i) {
@@ -73,34 +167,126 @@
   function bollinger(arr, n, mult) {
     n = n || 20;
     mult = mult || 2;
-    var mid = [], up = [], dn = [];
+    var mid = [], up = [], dn = [], pctB = [], bw = [];
     for (var i = 0; i < arr.length; i++) {
-      if (i < n - 1) { mid.push(null); up.push(null); dn.push(null); continue; }
+      if (i < n - 1) { mid.push(null); up.push(null); dn.push(null); pctB.push(null); bw.push(null); continue; }
       var slice = [];
       for (var j = i - n + 1; j <= i; j++) {
         if (arr[j] !== null && isFinite(arr[j])) slice.push(arr[j]);
       }
-      if (slice.length < n) { mid.push(null); up.push(null); dn.push(null); continue; }
+      if (slice.length < n) { mid.push(null); up.push(null); dn.push(null); pctB.push(null); bw.push(null); continue; }
       var m = slice.reduce(function (a, b) { return a + b; }, 0) / n;
       var sd = Math.sqrt(slice.reduce(function (a, b) { return a + (b - m) * (b - m); }, 0) / n);
+      var u = m + mult * sd, d = m - mult * sd;
       mid.push(+m.toFixed(2));
-      up.push(+(m + mult * sd).toFixed(2));
-      dn.push(+(m - mult * sd).toFixed(2));
+      up.push(+u.toFixed(2));
+      dn.push(+d.toFixed(2));
+      pctB.push((u - d) > 1e-6 ? +((arr[i] - d) / (u - d)).toFixed(2) : 0.5);
+      bw.push(m > 1e-6 ? +(((u - d) / m) * 100).toFixed(1) : null);
     }
-    return { mid: mid, up: up, dn: dn };
+    return { mid: mid, up: up, dn: dn, pctB: pctB, bw: bw };
+  }
+
+  // True Wilder's Smoothed RSI series (0..100)
+  function rsiSeries(arr, period) {
+    period = period || 14;
+    var out = new Array(arr.length).fill(null);
+    if (!arr || arr.length <= period) return out;
+    var gains = 0, losses = 0, start = -1;
+    for (var i = 1; i < arr.length; i++) {
+      if (arr[i] === null || arr[i - 1] === null || !isFinite(arr[i]) || !isFinite(arr[i - 1])) continue;
+      var d = arr[i] - arr[i - 1];
+      if (start < 0) {
+        if (i <= period) {
+          if (d > 0) gains += d; else losses -= d;
+          if (i === period) {
+            var ag = gains / period, al = losses / period;
+            out[i] = al < 1e-9 ? 100 : +(100 - 100 / (1 + ag / al)).toFixed(1);
+            start = i;
+            gains = ag; losses = al;
+          }
+        }
+      } else {
+        var g = d > 0 ? d : 0, l = d < 0 ? -d : 0;
+        gains = (gains * (period - 1) + g) / period;
+        losses = (losses * (period - 1) + l) / period;
+        out[i] = losses < 1e-9 ? 100 : +(100 - 100 / (1 + gains / losses)).toFixed(1);
+      }
+    }
+    return out;
   }
 
   function rsi(arr, period) {
-    period = period || 14;
-    if (arr.length <= period) return null;
-    var gains = 0, losses = 0;
-    for (var i = arr.length - period; i < arr.length; i++) {
-      var d = arr[i] - arr[i - 1];
-      if (d > 0) gains += d; else losses -= d;
+    var ser = rsiSeries(arr, period || 14);
+    for (var i = ser.length - 1; i >= 0; i--) {
+      if (ser[i] !== null) return ser[i];
     }
-    if (losses < 1e-9) return 100;
-    var rs = (gains / period) / (losses / period);
-    return +(100 - 100 / (1 + rs)).toFixed(1);
+    return null;
+  }
+
+  // True Wilder's ATR(14) from OHLC [o, c, l, h]
+  function atrSeries(ohlc, period) {
+    period = period || 14;
+    var out = new Array(ohlc.length).fill(null);
+    if (!ohlc || ohlc.length <= period) return out;
+    var trs = [];
+    for (var i = 0; i < ohlc.length; i++) {
+      var b = ohlc[i];
+      if (!Array.isArray(b) || !isFinite(b[1]) || !isFinite(b[2]) || !isFinite(b[3])) { trs.push(null); continue; }
+      var hl = b[3] - b[2];
+      if (i > 0 && Array.isArray(ohlc[i - 1]) && isFinite(ohlc[i - 1][1])) {
+        var pc = ohlc[i - 1][1];
+        trs.push(Math.max(hl, Math.abs(b[3] - pc), Math.abs(b[2] - pc)));
+      } else {
+        trs.push(hl);
+      }
+    }
+    var sum = 0, cnt = 0, prev = null;
+    for (var j = 0; j < trs.length; j++) {
+      if (trs[j] === null) continue;
+      if (prev === null) {
+        sum += trs[j]; cnt++;
+        if (cnt === period) {
+          prev = sum / period;
+          out[j] = +prev.toFixed(3);
+        }
+      } else {
+        prev = (prev * (period - 1) + trs[j]) / period;
+        out[j] = +prev.toFixed(3);
+      }
+    }
+    return out;
+  }
+
+  function obvSeries(closes, vols) {
+    var out = new Array(closes.length).fill(null);
+    var cur = 0;
+    for (var i = 0; i < closes.length; i++) {
+      if (closes[i] === null || !isFinite(closes[i])) continue;
+      var v = (vols && isFinite(vols[i])) ? vols[i] : 0;
+      if (i > 0 && closes[i - 1] !== null && isFinite(closes[i - 1])) {
+        if (closes[i] > closes[i - 1]) cur += v;
+        else if (closes[i] < closes[i - 1]) cur -= v;
+      }
+      out[i] = cur;
+    }
+    return out;
+  }
+
+  // Annualized Realized Volatility (%) strictly from PIT window ending at endIdx
+  function realizedVol(closes, endIdx, win) {
+    win = win || 20;
+    if (!closes || endIdx < win) return null;
+    var rets = [];
+    for (var i = endIdx - win + 1; i <= endIdx; i++) {
+      if (closes[i] > 0 && closes[i - 1] > 0 && isFinite(closes[i]) && isFinite(closes[i - 1])) {
+        rets.push(Math.log(closes[i] / closes[i - 1]));
+      }
+    }
+    if (rets.length < Math.max(8, Math.floor(win * 0.6))) return null;
+    var m = rets.reduce(function (a, b) { return a + b; }, 0) / rets.length;
+    var v = rets.reduce(function (a, b) { return a + (b - m) * (b - m); }, 0) / Math.max(1, rets.length - 1);
+    return +(Math.sqrt(v * 252) * 100).toFixed(1);
   }
 
   function volRatio(vols, endIdx) {
@@ -120,18 +306,314 @@
     return Math.round(v).toLocaleString();
   }
 
-  function mountIndicatorBar(containerId, prefs, onChange) {
+  // Strictly PIT Technical Setup Analyzer at t0Idx (+ optional post-reveal MFE/MAE forensic path)
+  function analyzeSetup(ohlc, vols, t0Idx, fwdEndIdx) {
+    if (!ohlc || t0Idx < 20 || t0Idx >= ohlc.length) return null;
+    var preOhlc = ohlc.slice(0, t0Idx + 1);
+    var preC = preOhlc.map(function (b) { return b[1]; });
+    var preH = preOhlc.map(function (b) { return b[3]; });
+    var preL = preOhlc.map(function (b) { return b[2]; });
+    var preV = (vols || []).slice(0, t0Idx + 1);
+
+    var ma5 = sma(preC, 5), ma20 = sma(preC, 20), ma60 = sma(preC, 60);
+    var bb = bollinger(preC, 20, 2);
+    var mc = macd(preC, 12, 26, 9);
+    var rSer = rsiSeries(preC, 14);
+    var aSer = atrSeries(preOhlc, 14);
+    var obv = obvSeries(preC, preV);
+
+    var c0 = preC[t0Idx];
+    var m5 = ma5[t0Idx], m20 = ma20[t0Idx], m60 = ma60[t0Idx];
+    var m20Prev = t0Idx >= 10 ? ma20[t0Idx - 10] : null;
+    var ma20Slope = (m20 && m20Prev && m20Prev > 0) ? +((m20 / m20Prev - 1) * 100).toFixed(1) : null;
+    var bias20 = (m20 && m20 > 0) ? +((c0 / m20 - 1) * 100).toFixed(1) : null;
+    var above20 = m20 !== null && c0 >= m20;
+    var above60 = m60 !== null && c0 >= m60;
+    var bullStack = m20 !== null && m60 !== null && c0 > m20 && m20 > m60;
+    var bearStack = m20 !== null && m60 !== null && c0 < m20 && m20 < m60;
+
+    var trendLabel = bullStack ? '均线多头排列' : (bearStack ? '均线空头排列' : (above20 ? '站上MA20修复' : 'MA20下方震荡'));
+    var trendTone = bullStack ? 'bull' : (bearStack ? 'bear' : 'neut');
+
+    // Bollinger %B and 60D Bandwidth Percentile (Squeeze detector)
+    var pctB = bb.pctB[t0Idx];
+    var bw0 = bb.bw[t0Idx];
+    var bwHist = bb.bw.slice(Math.max(20, t0Idx - 60), t0Idx + 1).filter(function (x) { return x !== null; });
+    var bwPct = null;
+    if (bw0 !== null && bwHist.length >= 15) {
+      var below = bwHist.filter(function (x) { return x <= bw0; }).length;
+      bwPct = Math.round(below / bwHist.length * 100);
+    }
+    var bollLabel = '布林中轨区间';
+    var bollTone = 'neut';
+    if (pctB !== null) {
+      if (pctB >= 0.95) { bollLabel = '贴近/突破上轨'; bollTone = (bias20 !== null && bias20 > 9) ? 'warn' : 'bull'; }
+      else if (pctB <= 0.08) { bollLabel = '触及/跌破下轨超卖'; bollTone = 'bull'; }
+      else if (bwPct !== null && bwPct <= 25) { bollLabel = '布林收口蓄势 (低波)'; bollTone = 'warn'; }
+      else if (pctB >= 0.5) { bollLabel = '布林中上轨偏强'; bollTone = 'bull'; }
+      else { bollLabel = '布林中下轨偏弱'; bollTone = 'bear'; }
+    }
+
+    // MACD state & divergence detection (last 40 bars vs last 8 bars)
+    var dif0 = mc.dif[t0Idx], dea0 = mc.dea[t0Idx], hist0 = mc.hist[t0Idx];
+    var histPrev = t0Idx >= 3 ? mc.hist[t0Idx - 3] : null;
+    var macdCross = '中性整理', macdTone = 'neut';
+    if (dif0 !== null && dea0 !== null) {
+      var prevD = mc.dif[t0Idx - 1], prevE = mc.dea[t0Idx - 1];
+      if (prevD !== null && prevE !== null && prevD <= prevE && dif0 > dea0) {
+        macdCross = dif0 > 0 ? '零轴上刚金叉' : '零轴下金叉';
+        macdTone = 'bull';
+      } else if (prevD !== null && prevE !== null && prevD >= prevE && dif0 < dea0) {
+        macdCross = dif0 < 0 ? '零轴下刚死叉' : '零轴上死叉';
+        macdTone = 'bear';
+      } else if (dif0 > 0 && dif0 > dea0) {
+        macdCross = (histPrev !== null && hist0 < histPrev) ? '零轴上多头(红柱缩短)' : '零轴上多头扩张';
+        macdTone = 'bull';
+      } else if (dif0 < 0 && dif0 < dea0) {
+        macdCross = (histPrev !== null && hist0 > histPrev) ? '零轴下空头(绿柱收敛)' : '零轴下空头加速';
+        macdTone = 'bear';
+      } else {
+        macdCross = dif0 >= 0 ? '零轴上回调' : '零轴下反抽';
+      }
+    }
+
+    var macdDiv = '无明显背离';
+    if (t0Idx >= 45 && dif0 !== null) {
+      var prevCMax = Math.max.apply(null, preC.slice(t0Idx - 40, t0Idx - 8));
+      var prevDMax = Math.max.apply(null, mc.dif.slice(t0Idx - 40, t0Idx - 8).filter(function (x) { return x !== null; }));
+      var prevCMin = Math.min.apply(null, preC.slice(t0Idx - 40, t0Idx - 8));
+      var prevDMin = Math.min.apply(null, mc.dif.slice(t0Idx - 40, t0Idx - 8).filter(function (x) { return x !== null; }));
+      var recCMax = Math.max.apply(null, preC.slice(t0Idx - 7, t0Idx + 1));
+      var recDMax = Math.max.apply(null, mc.dif.slice(t0Idx - 7, t0Idx + 1).filter(function (x) { return x !== null; }));
+      var recCMin = Math.min.apply(null, preC.slice(t0Idx - 7, t0Idx + 1));
+      var recDMin = Math.min.apply(null, mc.dif.slice(t0Idx - 7, t0Idx + 1).filter(function (x) { return x !== null; }));
+      if (recCMax > prevCMax * 1.01 && recDMax < prevDMax * 0.85 && recDMax > 0) {
+        macdDiv = '⚠ 疑似顶背离 (价新高/DIF走低)';
+        macdTone = 'warn';
+      } else if (recCMin < prevCMin * 0.99 && recDMin > prevDMin * 0.85 && recDMin < 0) {
+        macdDiv = '⚡ 疑似底背离 (价新低/DIF抬升)';
+        if (above20) macdTone = 'bull';
+      }
+    }
+
+    // Wilder RSI(14)
+    var rsi0 = rSer[t0Idx];
+    var rsiLabel = '中性动量', rsiTone = 'neut';
+    if (rsi0 !== null) {
+      if (rsi0 >= 72) { rsiLabel = '高位强势/追高需防回踩'; rsiTone = 'warn'; }
+      else if (rsi0 <= 32) { rsiLabel = '深度超卖区 (关注共振)'; rsiTone = 'bull'; }
+      else if (rsi0 >= 55) { rsiLabel = '偏强多头动量'; rsiTone = 'bull'; }
+      else if (rsi0 <= 45) { rsiLabel = '偏弱空头动量'; rsiTone = 'bear'; }
+    }
+
+    // Volume ratio, OBV & Candlestick microstructure at T0
+    var vr = volRatio(preV, t0Idx);
+    var pChg20 = t0Idx >= 20 ? (c0 / preC[t0Idx - 20] - 1) * 100 : 0;
+    var obvUp = t0Idx >= 20 && obv[t0Idx] !== null && obv[t0Idx - 20] !== null && obv[t0Idx] > obv[t0Idx - 20];
+    var b0 = preOhlc[t0Idx], b1 = preOhlc[t0Idx - 1];
+    var rng0 = Math.max(1e-6, b0[3] - b0[2]);
+    var body0 = Math.abs(b0[1] - b0[0]);
+    var upSh = b0[3] - Math.max(b0[0], b0[1]);
+    var dnSh = Math.min(b0[0], b0[1]) - b0[2];
+    var isUp0 = b0[1] >= b0[0];
+    var candlePat = '常规实体K线';
+    if (b1 && b0[2] > b1[3] * 1.003) candlePat = '向上跳空缺口';
+    else if (b1 && b0[3] < b1[2] * 0.997) candlePat = '向下跳空缺口';
+    else if (dnSh / rng0 >= 0.50 && body0 / rng0 <= 0.35) candlePat = '长下影锤子线 (下档承接)';
+    else if (upSh / rng0 >= 0.50 && body0 / rng0 <= 0.35) candlePat = '长上影射击之星 (上档抛压)';
+    else if (b1 && isUp0 && b1[1] < b1[0] && b0[1] > b1[0] && b0[0] <= b1[1]) candlePat = '看涨吞没阳线';
+    else if (b1 && !isUp0 && b1[1] > b1[0] && b0[1] < b1[0] && b0[0] >= b1[1]) candlePat = '看跌吞没阴线';
+    else if (isUp0 && body0 / rng0 >= 0.65 && vr !== null && vr >= 1.35) candlePat = '放量实体大阳线';
+    else if (!isUp0 && body0 / rng0 >= 0.65 && vr !== null && vr >= 1.35) candlePat = '放量实体大阴线';
+
+    var volLabel = '量能平稳', volTone = 'neut';
+    if (pChg20 > 3 && obvUp && vr !== null && vr >= 1.15) { volLabel = '量价齐升 (OBV同步)'; volTone = 'bull'; }
+    else if (pChg20 > 5 && !obvUp) { volLabel = '缩量上涨 (量价背离警惕)'; volTone = 'warn'; }
+    else if (vr !== null && vr >= 1.4 && (candlePat.indexOf('长上影') >= 0 || !isUp0)) { volLabel = '放量滞涨/抛压出货'; volTone = 'bear'; }
+    else if (vr !== null && vr >= 1.4 && isUp0) { volLabel = '放量资金进攻'; volTone = 'bull'; }
+    else if (pChg20 < -5 && vr !== null && vr < 0.85) { volLabel = '缩量阴跌/筹码惜售'; volTone = 'neut'; }
+
+    // ATR, RV20, Support/Resistance & 2xATR Stop-Loss
+    var atr0 = aSer[t0Idx];
+    var atrPct = (atr0 !== null && c0 > 0) ? +((atr0 / c0) * 100).toFixed(2) : null;
+    var rv20 = realizedVol(preC, t0Idx, 20);
+    var winSR = Math.min(t0Idx, 60);
+    var res60 = +Math.max.apply(null, preH.slice(t0Idx - winSR, t0Idx + 1)).toFixed(2);
+    var sup60 = +Math.min.apply(null, preL.slice(t0Idx - winSR, t0Idx + 1)).toFixed(2);
+    var stopLong = atr0 !== null ? +Math.max(sup60 * 0.99, c0 - 2.0 * atr0).toFixed(2) : +sup60.toFixed(2);
+    var stopShort = atr0 !== null ? +Math.min(res60 * 1.01, c0 + 2.0 * atr0).toFixed(2) : +res60.toFixed(2);
+    var rrLong = (c0 > stopLong && res60 > c0) ? +((res60 - c0) / Math.max(c0 - stopLong, atr0 || 0.5)).toFixed(2) : null;
+
+    // Objective PIT Evidence Score (-3 .. +3) for Process vs Outcome separation
+    var score = 0;
+    if (bullStack) score += 1.0;
+    else if (bearStack) score -= 1.0;
+    else if (above20) score += 0.35;
+    else score -= 0.35;
+
+    if (macdTone === 'bull') score += 0.7;
+    else if (macdTone === 'bear') score -= 0.7;
+    else if (macdTone === 'warn') score -= 0.4;
+
+    if (pctB !== null && pctB <= 0.08 && rsi0 !== null && rsi0 <= 32) score += 1.1; // Verified 59.7% oversold edge!
+    else if (bias20 !== null && bias20 >= 10 && rsi0 !== null && rsi0 >= 72) score -= 0.4; // Chasing penalty
+
+    if (volTone === 'bull') score += 0.5;
+    else if (volTone === 'bear') score -= 0.6;
+    if (candlePat.indexOf('长上影') >= 0 || candlePat.indexOf('看跌吞没') >= 0) score -= 0.4;
+    if (candlePat.indexOf('长下影') >= 0 || candlePat.indexOf('看涨吞没') >= 0) score += 0.4;
+
+    // Pick best matching verified empirical benchmark
+    var empKey = 'bull_ma_macd';
+    if (pctB !== null && pctB <= 0.12 && rsi0 !== null && rsi0 <= 34) empKey = 'boll_oversold';
+    else if (rsi0 !== null && rsi0 >= 72 && bias20 !== null && bias20 >= 8) empKey = 'overbought_bias';
+    else if (macdDiv.indexOf('疑似') >= 0) empKey = 'macd_div';
+    else if (c0 >= res60 * 0.99 && vr !== null && vr >= 1.35 && isUp0) empKey = 'vol_breakout';
+    else if (bearStack) empKey = 'bear_ma_macd';
+
+    // Post-Reveal Forward Path Forensics (MFE / MAE / Stop-Loss check)
+    var fwd = null;
+    if (fwdEndIdx && fwdEndIdx > t0Idx && fwdEndIdx < ohlc.length) {
+      var hiFwd = -1e9, loFwd = 1e9, hiIdx = t0Idx, loIdx = t0Idx, stopHitLong = null, stopHitShort = null;
+      for (var k = t0Idx + 1; k <= fwdEndIdx; k++) {
+        var bk = ohlc[k];
+        if (!Array.isArray(bk)) continue;
+        if (bk[3] > hiFwd) { hiFwd = bk[3]; hiIdx = k; }
+        if (bk[2] < loFwd) { loFwd = bk[2]; loIdx = k; }
+        if (stopHitLong === null && bk[1] < stopLong) stopHitLong = k - t0Idx;
+        if (stopHitShort === null && bk[1] > stopShort) stopHitShort = k - t0Idx;
+      }
+      fwd = {
+        mfeLong: +((hiFwd / c0 - 1) * 100).toFixed(1),
+        maeLong: +((loFwd / c0 - 1) * 100).toFixed(1),
+        hiIdx: hiIdx,
+        loIdx: loIdx,
+        hiVal: +hiFwd.toFixed(2),
+        loVal: +loFwd.toFixed(2),
+        stopHitLong: stopHitLong,
+        stopHitShort: stopHitShort
+      };
+    }
+
+    return {
+      c0: c0, m5: m5, m20: m20, m60: m60, ma20Slope: ma20Slope, bias20: bias20,
+      above20: above20, above60: above60, bullStack: bullStack, bearStack: bearStack,
+      trendLabel: trendLabel, trendTone: trendTone,
+      pctB: pctB, bw0: bw0, bwPct: bwPct, bollLabel: bollLabel, bollTone: bollTone,
+      dif0: dif0, dea0: dea0, hist0: hist0, macdCross: macdCross, macdTone: macdTone, macdDiv: macdDiv,
+      rsi0: rsi0, rsiLabel: rsiLabel, rsiTone: rsiTone,
+      vr: vr, obvUp: obvUp, candlePat: candlePat, volLabel: volLabel, volTone: volTone,
+      atr0: atr0, atrPct: atrPct, rv20: rv20,
+      res60: res60, sup60: sup60, stopLong: stopLong, stopShort: stopShort, rrLong: rrLong,
+      signalBias: +score.toFixed(2),
+      empKey: empKey,
+      fwd: fwd
+    };
+  }
+
+  // Evaluate Process Quality vs Outcome (4-Quadrant Buy-Side Coaching)
+  function diagnoseProcessOutcome(dir, setup, win) {
+    // dir: +1 (long/buy), -1 (short/avoid), 0 (flat/skip)
+    if (!setup) {
+      return {
+        tag: win ? '结果吻合' : '复盘校准',
+        cls: win ? 'po-good-good' : 'po-bad-bad',
+        msg: ''
+      };
+    }
+    var sb = setup.signalBias;
+    var goodProcess = false;
+    if (dir === 1) goodProcess = sb >= 0.3;
+    else if (dir === -1) goodProcess = sb <= -0.3;
+    else goodProcess = Math.abs(sb) < 0.75 || (setup.rsi0 !== null && setup.rsi0 >= 72 && setup.bias20 >= 9);
+
+    if (goodProcess && win) {
+      return {
+        tag: '🟢 好决策 × 好结果（结构与走势共振）',
+        cls: 'po-good-good',
+        msg: '你的方向选择与 T0 多维技术证据高度同向，且走势按预期演绎——这是可复制的正期望过程。'
+      };
+    }
+    if (goodProcess && !win) {
+      return {
+        tag: '🟡 好决策 × 遇小概率噪音（靠止损存活）',
+        cls: 'po-good-bad',
+        msg: 'T0 技术结构确实支持你的判断，但任何技术形态 60D 胜率仅 55%–64%，剩下 ~40% 属于正常尾部噪音。请勿因此抛弃正确框架，关键是在跌破 2×ATR 止损位时果断截断亏损。'
+      };
+    }
+    if (!goodProcess && win) {
+      return {
+        tag: '🟠 弱信号/逆势 × 运气获利（警惕幸存者偏差）',
+        cls: 'po-bad-good',
+        msg: '本局虽然盈利，但 T0 技术面并未给出充分同向共振（' + setup.trendLabel + ' / ' + setup.macdCross + '）。短期结果正确不等于过程合理，长期逆结构博弈胜率会被均值回归吞噬。'
+      };
+    }
+    return {
+      tag: '🔴 信号错判 × 结果印证（高价值复盘样本）',
+      cls: 'po-bad-bad',
+      msg: 'T0 盘面已给出清晰反向警示（' + setup.trendLabel + '、' + setup.bollLabel + '、' + setup.volLabel + '），对照下方体检表与图表标注把这次盲区刻进盘感。'
+    };
+  }
+
+  function renderSetupTableHtml(setup) {
+    if (!setup) return '';
+    var pill = function (tone, txt) {
+      var cls = tone === 'bull' ? 'sig-bull' : (tone === 'bear' ? 'sig-bear' : (tone === 'warn' ? 'sig-warn' : 'sig-neut'));
+      return '<span class="sig-pill ' + cls + '">' + txt + '</span>';
+    };
+    var rows = [
+      ['均线结构 & 乖离', pill(setup.trendTone, setup.trendLabel), 'MA20乖离 ' + (setup.bias20 !== null ? ((setup.bias20 >= 0 ? '+' : '') + setup.bias20 + '%') : '—') + (setup.ma20Slope !== null ? (' · 10D斜率 ' + (setup.ma20Slope >= 0 ? '+' : '') + setup.ma20Slope + '%') : '')],
+      ['布林带 %B & 带宽', pill(setup.bollTone, setup.bollLabel), '%B=' + (setup.pctB !== null ? setup.pctB.toFixed(2) : '—') + (setup.bwPct !== null ? (' · 60D带宽分位 ' + setup.bwPct + '%') : '')],
+      ['MACD & 背离检测', pill(setup.macdTone, setup.macdCross), setup.macdDiv],
+      ['Wilder RSI (14)', pill(setup.rsiTone, setup.rsi0 !== null ? ('RSI ' + setup.rsi0) : '—'), setup.rsiLabel],
+      ['量价 OBV & K线', pill(setup.volTone, setup.volLabel), '5D量比 ' + (setup.vr !== null ? setup.vr + 'x' : '—') + ' · ' + setup.candlePat],
+      ['ATR 止损 & 关键位', pill('neut', 'ATR14 ' + (setup.atrPct !== null ? setup.atrPct + '%' : '—')), '阻力 ' + setup.res60 + ' / 支撑 ' + setup.sup60 + ' · 多头2×ATR止损 ' + setup.stopLong]
+    ];
+    return '<div class="ta-diag-grid">' + rows.map(function (r) {
+      return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function renderGlossaryHtml() {
+    return '<div class="gloss-grid">' + GLOSSARY_ITEMS.map(function (g) {
+      return '<div class="gloss-card">' +
+        '<div class="gloss-hd">' + g.k + '</div>' +
+        '<div class="gloss-p"><b>是什么：</b>' + g.what + '</div>' +
+        '<div class="gloss-p"><b>怎么看：</b>' + g.read + '</div>' +
+        '<div class="gloss-p gloss-trap"><b>常见误区：</b>' + g.trap + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function mountIndicatorBar(containerId, prefs, onChange, opts) {
     var el = document.getElementById(containerId);
     if (!el) return;
+    opts = opts || {};
+    if (prefs.rsi === undefined) prefs.rsi = false;
     var items = [
       { k: 'ma', label: 'MA 均线 (5/20/60)' },
       { k: 'boll', label: 'BOLL 布林带 (20,2σ)' },
       { k: 'amt', label: '成交额' },
-      { k: 'macd', label: 'MACD (12,26,9)' }
+      { k: 'macd', label: 'MACD (12,26,9)' },
+      { k: 'rsi', label: 'RSI (14)' }
     ];
-    el.innerHTML = '<span class="ctrl-lbl" style="margin-right:4px">同期技术指标</span>' + items.map(function (it) {
-      return '<button type="button" class="pill sm' + (prefs[it.k] ? ' on' : '') + '" data-ind="' + it.k + '">' + it.label + '</button>';
-    }).join('');
+    var glossId = containerId + '_gloss';
+    var hintId = containerId + '_hint';
+    var hasHint = typeof opts.getSetup === 'function';
+    el.innerHTML =
+      '<div class="ind-bar-main">' +
+        '<span class="ctrl-lbl" style="margin-right:4px">同期技术指标</span>' +
+        items.map(function (it) {
+          return '<button type="button" class="pill sm' + (prefs[it.k] ? ' on' : '') + '" data-ind="' + it.k + '">' + it.label + '</button>';
+        }).join('') +
+        '<span style="margin-left:auto;display:inline-flex;gap:6px;flex-wrap:wrap">' +
+          (hasHint ? '<button type="button" class="btn-sm" id="' + hintId + '_btn" title="做题前客观核对 5 维技术指标，不剧透答案">🔍 T0 盘面体检（不剧透）</button>' : '') +
+          '<button type="button" class="btn-sm" id="' + glossId + '_btn" title="查看 MA/BOLL/MACD/RSI/ATR 科学看图指南">📖 指标速查手册</button>' +
+        '</span>' +
+      '</div>' +
+      (hasHint ? '<div id="' + hintId + '" class="coach-drawer" style="display:none"></div>' : '') +
+      '<div id="' + glossId + '" class="coach-drawer" style="display:none">' + renderGlossaryHtml() + '</div>';
+
     el.querySelectorAll('button[data-ind]').forEach(function (b) {
       b.onclick = function () {
         var k = b.getAttribute('data-ind');
@@ -140,6 +622,41 @@
         if (onChange) onChange(prefs);
       };
     });
+
+    var gBtn = document.getElementById(glossId + '_btn');
+    var gBox = document.getElementById(glossId);
+    if (gBtn && gBox) {
+      gBtn.onclick = function () {
+        var open = gBox.style.display === 'none';
+        gBox.style.display = open ? 'block' : 'none';
+        gBtn.classList.toggle('on', open);
+      };
+    }
+
+    if (hasHint) {
+      var hBtn = document.getElementById(hintId + '_btn');
+      var hBox = document.getElementById(hintId);
+      if (hBtn && hBox) {
+        hBtn.onclick = function () {
+          var open = hBox.style.display === 'none';
+          if (open) {
+            var stp = opts.getSetup();
+            hBox.innerHTML = stp
+              ? '<div class="drawer-sub"><b>做题前客观读图清单（严格基于 T0 之前日 K，不含任何未来信息）：</b>先看趋势斜率与乖离率 → 再看布林位置与 RSI → 最后用成交额与 K 线形态核验盈亏比。</div>' + renderSetupTableHtml(stp)
+              : '<div class="drawer-sub">当前局面暂无足够 K 线样本生成盘面体检。</div>';
+          }
+          hBox.style.display = open ? 'block' : 'none';
+          hBtn.classList.toggle('on', open);
+        };
+      }
+    }
+  }
+
+  function refreshHintDrawer(containerId, setup) {
+    var hBox = document.getElementById(containerId + '_hint');
+    if (hBox && hBox.style.display !== 'none' && setup) {
+      hBox.innerHTML = '<div class="drawer-sub"><b>做题前客观读图清单（严格基于 T0 之前日 K，不含任何未来信息）：</b>先看趋势斜率与乖离率 → 再看布林位置与 RSI → 最后用成交额与 K 线形态核验盈亏比。</div>' + renderSetupTableHtml(setup);
+    }
   }
 
   function buildCandleOption(cfg) {
@@ -150,7 +667,7 @@
     var ink = dark ? '#cbd5e1' : '#334155';
     var split = dark ? 'rgba(148,163,184,0.16)' : '#eef2f7';
 
-    var prefs = cfg.ind || { ma: true, boll: true, amt: true, macd: true };
+    var prefs = cfg.ind || { ma: true, boll: true, amt: true, macd: true, rsi: false };
     var dates = cfg.dates || [];
     var rawOhlc = cfg.ohlc || [];
     var safeOhlc = rawOhlc.map(function (b) {
@@ -161,30 +678,38 @@
     var closes = safeOhlc.map(function (b) { return b[1] === '-' ? null : b[1]; });
     var amts = cfg.amts || cfg.vols || [];
 
-    var showAmt = !!prefs.amt;
-    var showMacd = !!prefs.macd;
-    var grids = [], xAxes = [], yAxes = [], xIdxAll = [0];
+    var subPanels = [];
+    if (prefs.amt) subPanels.push('amt');
+    if (prefs.macd) subPanels.push('macd');
+    if (prefs.rsi) subPanels.push('rsi');
 
-    if (showAmt && showMacd) {
+    var grids = [], xAxes = [], yAxes = [], xIdxAll = [];
+    var nSub = subPanels.length;
+    if (nSub === 0) {
+      grids = [{ left: 54, right: 18, top: 34, height: '77%' }];
+    } else if (nSub === 1) {
       grids = [
-        { left: 52, right: 18, top: 34, height: '48%' },
-        { left: 52, right: 18, top: '60%', height: '13%' },
-        { left: 52, right: 18, top: '76%', height: '15%' }
+        { left: 54, right: 18, top: 34, height: '58%' },
+        { left: 54, right: 18, top: '70%', height: '19%' }
       ];
-      xIdxAll = [0, 1, 2];
-    } else if (showAmt || showMacd) {
+    } else if (nSub === 2) {
       grids = [
-        { left: 52, right: 18, top: 34, height: '60%' },
-        { left: 52, right: 18, top: '72%', height: '18%' }
+        { left: 54, right: 18, top: 34, height: '46%' },
+        { left: 54, right: 18, top: '57%', height: '14%' },
+        { left: 54, right: 18, top: '74%', height: '16%' }
       ];
-      xIdxAll = [0, 1];
     } else {
-      grids = [{ left: 52, right: 18, top: 34, height: '78%' }];
-      xIdxAll = [0];
+      grids = [
+        { left: 54, right: 18, top: 32, height: '38%' },
+        { left: 54, right: 18, top: '47%', height: '11%' },
+        { left: 54, right: 18, top: '61%', height: '13%' },
+        { left: 54, right: 18, top: '77%', height: '13%' }
+      ];
     }
 
     var nG = grids.length;
     for (var gi = 0; gi < nG; gi++) {
+      xIdxAll.push(gi);
       xAxes.push({
         type: 'category', data: dates, gridIndex: gi, boundaryGap: true,
         axisLine: { lineStyle: { color: split } },
@@ -201,12 +726,12 @@
       yAxisIndex: 0,
       itemStyle: { color: up, color0: dn, borderColor: up, borderColor0: dn },
       markLine: cfg.markLines && cfg.markLines.length ? { silent: true, symbol: 'none', data: cfg.markLines } : undefined,
-      markPoint: cfg.markPoints && cfg.markPoints.length ? { symbolSize: 34, label: { fontSize: 10 }, data: cfg.markPoints } : undefined
+      markPoint: cfg.markPoints && cfg.markPoints.length ? { symbolSize: 36, label: { fontSize: 9.5, color: '#fff', fontWeight: 700 }, data: cfg.markPoints } : undefined
     }];
 
     if (prefs.ma) {
       series.push({ name: 'MA5', type: 'line', data: sma(closes, 5), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.2, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
-      series.push({ name: 'MA20', type: 'line', data: sma(closes, 20), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.6, color: '#6366f1' }, itemStyle: { color: '#6366f1' } });
+      series.push({ name: 'MA20', type: 'line', data: sma(closes, 20), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.7, color: '#6366f1' }, itemStyle: { color: '#6366f1' } });
       series.push({ name: 'MA60', type: 'line', data: sma(closes, 60), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.6, type: 'dashed', color: '#0ea5e9' }, itemStyle: { color: '#0ea5e9' } });
     }
     if (prefs.boll) {
@@ -221,29 +746,43 @@
       });
     });
 
-    var curG = 1;
-    if (showAmt) {
-      yAxes.push({ type: 'value', scale: true, gridIndex: curG, splitNumber: 2, name: '成交额', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { show: false }, splitLine: { show: false } });
-      series.push({
-        name: '成交额', type: 'bar', xAxisIndex: curG, yAxisIndex: curG, barMaxWidth: 7,
-        data: amts.map(function (v, i) {
-          var b = safeOhlc[i];
-          if (b[0] === '-' || v === null || v === undefined || !isFinite(v)) return null;
-          return { value: v, itemStyle: { color: b[1] >= b[0] ? up : dn, opacity: 0.55 } };
-        })
-      });
-      curG++;
-    }
-    if (showMacd) {
-      var m = macd(closes, 12, 26, 9);
-      yAxes.push({ type: 'value', scale: true, gridIndex: curG, splitNumber: 2, name: 'MACD', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { color: ink, fontSize: 9 }, splitLine: { lineStyle: { color: split } } });
-      series.push({
-        name: 'MACD柱', type: 'bar', xAxisIndex: curG, yAxisIndex: curG, barMaxWidth: 6,
-        data: m.hist.map(function (v) { return v === null ? null : { value: v, itemStyle: { color: v >= 0 ? up : dn, opacity: 0.7 } }; })
-      });
-      series.push({ name: 'DIF', type: 'line', data: m.dif, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false, lineStyle: { width: 1.3, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
-      series.push({ name: 'DEA', type: 'line', data: m.dea, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false, lineStyle: { width: 1.3, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } });
-    }
+    subPanels.forEach(function (kind, sIdx) {
+      var curG = sIdx + 1;
+      if (kind === 'amt') {
+        yAxes.push({ type: 'value', scale: true, gridIndex: curG, splitNumber: 2, name: '成交额', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { show: false }, splitLine: { show: false } });
+        series.push({
+          name: '成交额', type: 'bar', xAxisIndex: curG, yAxisIndex: curG, barMaxWidth: 7,
+          data: amts.map(function (v, i) {
+            var b = safeOhlc[i];
+            if (b[0] === '-' || v === null || v === undefined || !isFinite(v)) return null;
+            return { value: v, itemStyle: { color: b[1] >= b[0] ? up : dn, opacity: 0.55 } };
+          })
+        });
+      } else if (kind === 'macd') {
+        var m = macd(closes, 12, 26, 9);
+        yAxes.push({ type: 'value', scale: true, gridIndex: curG, splitNumber: 2, name: 'MACD', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { color: ink, fontSize: 9 }, splitLine: { lineStyle: { color: split } } });
+        series.push({
+          name: 'MACD柱', type: 'bar', xAxisIndex: curG, yAxisIndex: curG, barMaxWidth: 6,
+          data: m.hist.map(function (v) { return v === null ? null : { value: v, itemStyle: { color: v >= 0 ? up : dn, opacity: 0.7 } }; })
+        });
+        series.push({ name: 'DIF', type: 'line', data: m.dif, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false, lineStyle: { width: 1.3, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
+        series.push({ name: 'DEA', type: 'line', data: m.dea, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false, lineStyle: { width: 1.3, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } });
+      } else if (kind === 'rsi') {
+        var rS = rsiSeries(closes, 14);
+        yAxes.push({ type: 'value', min: 0, max: 100, interval: 35, gridIndex: curG, name: 'RSI14', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { color: ink, fontSize: 9 }, splitLine: { lineStyle: { color: split } } });
+        series.push({
+          name: 'RSI(14)', type: 'line', data: rS, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false,
+          lineStyle: { width: 1.5, color: '#8b5cf6' }, itemStyle: { color: '#8b5cf6' },
+          markLine: {
+            silent: true, symbol: 'none', label: { show: false },
+            data: [
+              { yAxis: 70, lineStyle: { type: 'dashed', color: '#dc2626', width: 1 } },
+              { yAxis: 30, lineStyle: { type: 'dashed', color: '#059669', width: 1 } }
+            ]
+          }
+        });
+      }
+    });
 
     return {
       backgroundColor: 'transparent',
@@ -260,7 +799,7 @@
           var chg = b[0] > 0 ? ((b[1] / b[0] - 1) * 100) : 0;
           var lines = ['<b>' + dt + '</b>',
             '开 ' + b[0].toFixed(2) + ' · 高 ' + b[3].toFixed(2) + ' · 低 ' + b[2].toFixed(2) + ' · 收 <b>' + b[1].toFixed(2) + '</b> (' + (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%)'];
-          if (showAmt && amts[idx] !== null && amts[idx] !== undefined && isFinite(amts[idx])) {
+          if (prefs.amt && amts[idx] !== null && amts[idx] !== undefined && isFinite(amts[idx])) {
             lines.push('成交额: <b>' + fmtAmt(amts[idx]) + '</b>');
           }
           ps.forEach(function (p) {
@@ -292,21 +831,45 @@
     var cls = cfg.win ? 'coach-card win' : 'coach-card loss';
     var eloCls = cfg.eloDelta >= 0 ? 'coach-elo up' : 'coach-elo dn';
     var eloTxt = 'ELO ' + (cfg.eloDelta >= 0 ? '+' : '') + cfg.eloDelta + ' → ' + cfg.eloNow + ' (' + cfg.tierName + ')';
-    var linkHtml = cfg.desCode ? '<a class="coach-link" href="https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(cfg.desCode) + '" target="_blank">去 DES 看完整研报 →</a>' : '';
+    var linkHtml = cfg.desCode ? '<a class="coach-link" href="https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(cfg.desCode) + '" target="_blank" rel="noopener">去 DES 看完整研报 →</a>' : '';
+
+    var poHtml = '';
+    if (cfg.setup && cfg.userDir !== undefined) {
+      var po = diagnoseProcessOutcome(cfg.userDir, cfg.setup, cfg.win);
+      poHtml = '<div class="po-banner ' + po.cls + '"><b>' + po.tag + '</b><span>' + po.msg + '</span></div>';
+    }
+
+    var fwdHtml = '';
+    if (cfg.setup && cfg.setup.fwd) {
+      var f = cfg.setup.fwd;
+      var stopNote = f.stopHitLong !== null
+        ? ('若设 2×ATR 多头止损（' + cfg.setup.stopLong + '），将在 <b>T+' + f.stopHitLong + '日</b>触发风控离场')
+        : ('全程未触及 2×ATR 多头止损线（' + cfg.setup.stopLong + '），结构持仓稳健');
+      fwdHtml = '<div class="path-strip">' +
+        '<span>后续最大冲高 (MFE)：<b style="color:#12874a">+' + f.mfeLong + '%</b></span>' +
+        '<span>后续最大回撤 (MAE)：<b style="color:#c8322b">' + f.maeLong + '%</b></span>' +
+        '<span>' + stopNote + '</span>' +
+      '</div>';
+    }
 
     var logicHtml = Array.isArray(cfg.logic)
       ? '<ul>' + cfg.logic.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'
       : '<p>' + cfg.logic + '</p>';
-    var indHtml = Array.isArray(cfg.indicators)
-      ? '<ul>' + cfg.indicators.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'
-      : '<p>' + cfg.indicators + '</p>';
+    var indHtml = cfg.setup
+      ? renderSetupTableHtml(cfg.setup)
+      : (Array.isArray(cfg.indicators)
+          ? '<ul>' + cfg.indicators.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'
+          : '<p>' + (cfg.indicators || '') + '</p>');
 
-    var emp = cfg.empirical || EMPIRICAL.bull_ma_macd;
+    var emp = cfg.empirical || (cfg.setup && EMPIRICAL[cfg.setup.empKey]) || EMPIRICAL.bull_ma_macd;
     var empHtml = '<ul>' +
-      '<li><b>核心识别方法</b>：' + emp.name + '</li>' +
-      '<li><b>历史实证胜率</b>：' + emp.stat + '</li>' +
-      '<li><b>适用与失效场景</b>：' + emp.fit + '</li>' +
+      '<li><b>核心识别框架</b>：' + emp.name + '</li>' +
+      '<li><b>5Y 实证分布</b>：' + emp.stat + '</li>' +
+      '<li><b>适用与失效边界</b>：' + emp.fit + '</li>' +
+      (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + BASE_60D + '</li>' : '') +
     '</ul>';
+
+    var indBoxTitle = cfg.setup ? '📐 T0 五维技术指标体检（客观事实）' : '📐 图表辅助线与核心指标';
 
     el.className = cls;
     el.innerHTML =
@@ -315,24 +878,36 @@
         '<span class="' + eloCls + '">' + eloTxt + '</span>' +
         linkHtml +
       '</div>' +
+      poHtml +
+      fwdHtml +
       '<div class="coach-grid">' +
-        '<div class="coach-box"><h4>🎯 本局真相与复盘结论</h4><p>' + cfg.summary + '</p></div>' +
-        '<div class="coach-box"><h4>🧠 专业买方分析逻辑</h4>' + logicHtml + '</div>' +
-        '<div class="coach-box"><h4>📐 图表辅助线与核心指标</h4>' + indHtml + '</div>' +
-        '<div class="coach-box"><h4>📊 识别方法历史胜率与适用场景</h4>' + empHtml + '</div>' +
+        '<div class="coach-box"><h4>🎯 本局真相与路径复盘</h4><p>' + cfg.summary + '</p></div>' +
+        '<div class="coach-box"><h4>' + indBoxTitle + '</h4>' + indHtml + '</div>' +
+        '<div class="coach-box"><h4>🧠 专业买方分析与避坑要点</h4>' + logicHtml + '</div>' +
+        '<div class="coach-box"><h4>📊 5Y 真实大样本实证对照</h4>' + empHtml + '</div>' +
       '</div>';
   }
 
   window.WBCoach = {
     EMPIRICAL: EMPIRICAL,
+    GLOSSARY_ITEMS: GLOSSARY_ITEMS,
+    BASE_60D: BASE_60D,
+    registerChart: registerChart,
     sma: sma,
     ema: ema,
     macd: macd,
     bollinger: bollinger,
+    rsiSeries: rsiSeries,
     rsi: rsi,
+    atrSeries: atrSeries,
+    obvSeries: obvSeries,
+    realizedVol: realizedVol,
     volRatio: volRatio,
     fmtAmt: fmtAmt,
+    analyzeSetup: analyzeSetup,
+    diagnoseProcessOutcome: diagnoseProcessOutcome,
     mountIndicatorBar: mountIndicatorBar,
+    refreshHintDrawer: refreshHintDrawer,
     buildCandleOption: buildCandleOption,
     renderCoach: renderCoach
   };

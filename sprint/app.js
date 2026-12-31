@@ -5,7 +5,7 @@
   var state = {
     items: [], stocks: {},
     round: null, step: 0, timer: null, running: false, finished: false, speedMs: 600,
-    equity: 1000000, pos: 0, lev: 1, eqCurve: [], bhCurve: [], quantCurve: [], trades: [], ind: { ma: true, boll: true, amt: true, macd: true }
+    equity: 1000000, pos: 0, lev: 1, eqCurve: [], bhCurve: [], quantCurve: [], trades: [], ind: { ma: true, boll: true, amt: true, macd: true, rsi: false }
   };
 
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
@@ -16,9 +16,20 @@
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    WBCoach.registerChart(ch);
+    return ch;
   }
   function fmtSgn(v) { return (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
+  function calcMdd(curve) {
+    var pk = curve[0] || 100, mdd = 0;
+    for (var i = 1; i < curve.length; i++) {
+      if (curve[i] > pk) pk = curve[i];
+      var dd = (curve[i] / pk - 1) * 100;
+      if (dd < mdd) mdd = dd;
+    }
+    return +mdd.toFixed(1);
+  }
 
   function stopTimer() {
     if (state.timer) { clearInterval(state.timer); state.timer = null; }
@@ -34,11 +45,12 @@
     var st = state.stocks[it.c];
     var s = 20 + Math.floor(Math.random() * Math.max(1, st.c.length - PRE - RUN - 25));
     var base = st.c[s + PRE];
-    var ohlc = [], closes = [], amts = [], dts = [];
+    var ohlc = [], closes = [], amts = [], vols = [], dts = [];
     for (var j = 0; j < PRE + RUN; j++) {
       var k = s + j;
       ohlc.push([+(st.o[k] / base * 100).toFixed(2), +(st.c[k] / base * 100).toFixed(2), +(st.l[k] / base * 100).toFixed(2), +(st.h[k] / base * 100).toFixed(2)]);
       closes.push(+(st.c[k] / base * 100).toFixed(2));
+      vols.push(st.v[k] || 0);
       amts.push(Math.round(st.c[k] * (st.v[k] || 0)));
       dts.push(st.d[k]);
     }
@@ -51,7 +63,7 @@
       qNav *= (1 + sig * (closes[idx] / closes[idx - 1] - 1));
       qCurve.push(+qNav.toFixed(2));
     }
-    state.round = { it: it, ohlc: ohlc, closes: closes, amts: amts, dts: dts, ma5: ma5, ma20: ma20, qCurve: qCurve, dt0: dts[PRE], dtEnd: dts[PRE + RUN - 1] };
+    state.round = { it: it, ohlc: ohlc, closes: closes, amts: amts, vols: vols, dts: dts, ma5: ma5, ma20: ma20, qCurve: qCurve, dt0: dts[PRE], dtEnd: dts[PRE + RUN - 1] };
     state.step = 0;
     state.finished = false;
     state.equity = 1000000;
@@ -84,24 +96,33 @@
     var myRoi = state.eqCurve[state.eqCurve.length - 1] - 100;
     var bhRoi = state.bhCurve[state.bhCurve.length - 1] - 100;
     var qRoi = r.qCurve[r.qCurve.length - 1] - 100;
+    var myMdd = calcMdd(state.eqCurve), bhMdd = calcMdd(state.bhCurve), qMdd = calcMdd(r.qCurve);
     var alpha = myRoi - bhRoi;
-    var win = myRoi > bhRoi && myRoi > 0;
-    var score = myRoi > bhRoi + 5 ? 1 : (myRoi >= bhRoi ? 0.75 : (myRoi > 0 ? 0.45 : 0.15));
-    var eloRes = WBGame.recordResult({ gameId: 'sprint', win: win, score: score, pnl: myRoi });
+    var win = myRoi > bhRoi || (bhRoi < -8 && myRoi > bhRoi + 4);
+    var score = myRoi > bhRoi + 5 ? 1 : (myRoi >= bhRoi ? 0.78 : (myMdd > bhMdd + 5 ? 0.55 : (myRoi > 0 ? 0.45 : 0.15)));
+    var goodRisk = (myMdd >= bhMdd - 2) && (state.trades.length <= 16);
+    var eloRes = WBGame.recordResult({
+      gameId: 'sprint', win: win, score: score, pnl: myRoi,
+      skills: ['trend', 'risk'],
+      processGood: win || goodRisk
+    });
 
     WBCoach.renderCoach('coachBox', {
       win: win,
-      verdict: (alpha >= 0 ? '🏆 日线沙盘跑赢躺平！' : '💸 交了高频择时踏空税！') + ' 你的收益 ' + fmtSgn(myRoi) + ' vs 躺平 ' + fmtSgn(bhRoi) + '（超额 ' + fmtSgn(alpha) + '）',
+      verdict: (alpha >= 0 ? '🏆 日线沙盘跑赢躺平！' : '💸 交了择时磨损/踏空税！') + ' 你的收益 ' + fmtSgn(myRoi) + ' vs 躺平 ' + fmtSgn(bhRoi) + '（超额 ' + fmtSgn(alpha) + '）',
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.it.c,
-      summary: '你刚刚穿越了 <b>' + r.it.n + ' (' + r.it.c + ')</b> 在 ' + r.dt0 + ' ~ ' + r.dtEnd + ' 的 100 个交易日日 K 行情。躺平 ' + fmtSgn(bhRoi) + '，日线均线量化（MA5&gt;MA20）收益 <b>' + fmtSgn(qRoi) + '</b>，你共调仓 ' + state.trades.length + ' 次。',
+      summary: '你穿越了 <b>' + r.it.n + ' (' + r.it.c + ')</b> 在 ' + r.dt0 + ' ~ ' + r.dtEnd + ' 的 100 个交易日日 K 行情。<b>你的净值 ' + fmtSgn(myRoi) + '（最大回撤 ' + myMdd + '%）</b> vs 躺平持有 ' + fmtSgn(bhRoi) + '（回撤 ' + bhMdd + '%） vs 机械均线 MA5&gt;MA20 <b>' + fmtSgn(qRoi) + '（回撤 ' + qMdd + '%）</b>，共调仓 ' + state.trades.length + ' 次。',
       logic: [
-        '<b>日线节奏控制</b>：' + (alpha >= 0 ? '你在日线跌破 MA20 时果断控仓，在多头排列中拿住了利润。' : '在日线震荡中过度追涨杀跌导致收益落后躺平持有。'),
-        '<b>均线机械纪律</b>：紫色虚线「MA5 &gt; MA20 满仓、死叉空仓」录得 ' + fmtSgn(qRoi) + '，是日线交易最经典的基准参照系。'
+        '<b>收益与回撤双维评估</b>：' + (myMdd > bhMdd + 3 ? ('你把最大回撤压缩到了 ' + myMdd + '%（优于躺平 ' + bhMdd + '%），体现了右侧控仓的价值。') : ('你的回撤控制（' + myMdd + '%）未明显优于躺平（' + bhMdd + '%），建议在跌破 MA20 时更果断减仓。')),
+        '<b>交易频率与震荡磨损</b>：你共调仓 <b>' + state.trades.length + ' 次</b>' + (state.trades.length > 12 ? '（偏高频：在无趋势横盘段反复进出极易产生左右挨打的「震荡磨损税」）' : '（节奏克制，避免了情绪化高频追涨杀跌）') + '。',
+        '<b>机械均线的真实定位</b>：紫色虚线「MA5 &gt; MA20 满仓、死叉空仓」本局录得 ' + fmtSgn(qRoi) + '（回撤 ' + qMdd + '%）。5Y 实证显示均线择时并非为了每段牛市都跑赢躺平，而是换取更优的盈亏比（1.92x vs 1.76x）与熊市保命。'
       ],
       indicators: [
-        '<b>橙色实线 vs 蓝色虚线 vs 紫色点线</b>：三线对比直观拆解择时超额与踏空代价。',
-        '<b>买卖点标记 (B/S)</b>：回看每一次操作是否顺应日 K 均线与放量突破。'
-      ]
+        '<b>橙色实线（你）vs 蓝色虚线（躺平）vs 紫色点线（MA5>MA20）</b>：同时比较终值收益与中途最大回撤深浅。',
+        '<b>图表买卖点标记 (买/卖/清)</b>：复盘每一笔加减仓是顺应 MA20 趋势，还是在情绪波动中追高杀低。'
+      ],
+      empirical: WBCoach.EMPIRICAL.sprint_timing,
+      showBase60: false
     });
     render();
   }
@@ -121,10 +142,10 @@
       : ('第 ' + (state.step + 1) + ' / ' + RUN + ' 交易日 · 实时日 K 蜡烛图 [' + r.it.m + ' · ' + r.it.s + ']');
 
     var kpis = [
-      { l: '当前总资产 (初始100万)', v: Math.round(state.equity).toLocaleString(), s: '累计收益 ' + fmtSgn(myRoi), col: myRoi >= 0 ? ud.up : ud.dn },
+      { l: '当前总资产 (初始100万)', v: Math.round(state.equity).toLocaleString(), s: '累计收益 ' + fmtSgn(myRoi) + ' · 回撤 ' + calcMdd(state.eqCurve) + '%', col: myRoi >= 0 ? ud.up : ud.dn },
       { l: '仓位 × 杠杆', v: Math.round(state.pos * 100) + '% × ' + state.lev + 'x', s: '快捷键 B买 / S卖 / F清 / Space停' },
       { l: '同期躺平 Buy&Hold', v: fmtSgn(bhRoi), s: '相对超额 ' + fmtSgn(myRoi - bhRoi), col: bhRoi >= 0 ? ud.up : ud.dn },
-      { l: '实时日线均线信号', v: sigOn ? '🟢 MA5>MA20' : '🔴 观望空仓', s: '量化趋势参考' },
+      { l: '实时均线趋势状态', v: sigOn ? '🟢 MA5>MA20' : '🔴 MA5≤MA20', s: '客观趋势参考（非必胜信号）' },
       { l: '剩余交易日', v: (RUN - 1 - state.step) + ' 天', s: '已调仓 ' + state.trades.length + ' 次' },
       { l: '当前段位', v: WBGame.getTier(WBGame.loadAccount().elo).icon + ' ' + WBGame.loadAccount().elo, s: WBGame.getTier(WBGame.loadAccount().elo).name }
     ];
@@ -178,7 +199,7 @@
     document.querySelectorAll('#spdBar .pill').forEach(function (b) {
       b.onclick = function () {
         document.querySelectorAll('#spdBar .pill').forEach(function (x) { x.classList.toggle('on', x === b); });
-        state.speedMs = Math.max(300, Math.round(Number(b.getAttribute('data-ms')) * 0.6));
+        state.speedMs = Math.max(250, Number(b.getAttribute('data-ms')));
         if (state.running) { stopTimer(); state.running = true; state.timer = setInterval(tick, state.speedMs); document.getElementById('btnStart').textContent = '⏸ 暂停'; }
       };
     });

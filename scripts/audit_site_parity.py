@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""WorkBuddy Game — 10-Gate Site Parity, Data Integrity & CI Governance Auditor."""
+"""WorkBuddy Game — 11-Gate Site Parity, Scientific Teaching, Data Integrity & CI Governance Auditor.
+Compatible with Python 3.6 - 3.12.
+"""
 import glob
 import json
 import os
@@ -8,8 +10,12 @@ import subprocess
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, REPO_ROOT)
-from scripts.l1_governance import MODULE_SPECS
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+for _p in (REPO_ROOT, SCRIPTS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from l1_governance import MODULE_SPECS
 
 
 def read_text(path):
@@ -28,11 +34,11 @@ def main():
         t = read_text(p)
         headers = re.findall(r"<header\b[^>]*>.*?</header>", t, re.S)
         if len(headers) != 1:
-            failures.append(f"Gate1({rel}): expected 1 <header>, found {len(headers)}")
+            failures.append("Gate1(%s): expected 1 <header>, found %d" % (rel, len(headers)))
             continue
         hd = headers[0]
         if 'class="hd"' not in hd or 'href="../index.html"' not in hd or "<nav" not in hd:
-            failures.append(f"Gate1({rel}): missing .hd, ../index.html logo, or <nav>")
+            failures.append("Gate1(%s): missing .hd, ../index.html logo, or <nav>" % rel)
 
     # Gate 2: Required unified assets & dark-mode CSS order
     required = ["common.css", "shared/unified-ui.css", "colorscheme.css", "theme-dark.css", "theme.js", "colorscheme.js", "shared/l1-governance.js", "shared/game-account.js", "shared/game-coach.js"]
@@ -41,27 +47,27 @@ def main():
         t = read_text(p)
         for asset in required:
             if asset not in t:
-                failures.append(f"Gate2({rel}): missing '{asset}'")
+                failures.append("Gate2(%s): missing '%s'" % (rel, asset))
         idx_dark = t.find("theme-dark.css")
         if idx_dark != -1:
             for m in re.finditer(r'href="([^"]*game-core\.css[^"]*)"', t):
                 if m.start() > idx_dark:
-                    failures.append(f"Gate2({rel}): game-core.css appears AFTER theme-dark.css")
+                    failures.append("Gate2(%s): game-core.css appears AFTER theme-dark.css" % rel)
 
     # Gate 3: ECharts pages must load shared/unified-echarts.js
     for p in html_files:
         rel = os.path.relpath(p, REPO_ROOT)
         t = read_text(p)
         if "echarts.min.js" in t and "unified-echarts.js" not in t:
-            failures.append(f"Gate3({rel}): loads echarts.min.js without unified-echarts.js")
+            failures.append("Gate3(%s): loads echarts.min.js without unified-echarts.js" % rel)
 
     # Gate 4: Zero ellipsis truncation in game CSS
     for p in glob.glob(os.path.join(REPO_ROOT, "**", "*.css"), recursive=True):
-        rel = os.path.relpath(p, REPO_ROOT)
+        rel = os.path.relpath(p, REPO_ROOT).replace("\\", "/")
         if rel in ("common.css", "theme-dark.css", "colorscheme.css", "shared/unified-ui.css"):
             continue
         if re.search(r"text-overflow\s*:\s*ellipsis", read_text(p)):
-            failures.append(f"Gate4({rel}): found text-overflow: ellipsis")
+            failures.append("Gate4(%s): found text-overflow: ellipsis" % rel)
 
     # Gate 5: Zero WBFetch.json misuse
     for p in glob.glob(os.path.join(REPO_ROOT, "**", "*.js"), recursive=True) + html_files:
@@ -69,7 +75,7 @@ def main():
         if "unified-fetch.js" in rel or "echarts.min.js" in rel:
             continue
         if re.search(r"WBFetch\.json\s*\(", read_text(p)):
-            failures.append(f"Gate5({rel}): uses WBFetch.json()")
+            failures.append("Gate5(%s): uses WBFetch.json()" % rel)
 
     # Gate 6: Homepage cards registered in L1 governance & updates.json
     idx_t = read_text(os.path.join(REPO_ROOT, "index.html"))
@@ -78,7 +84,7 @@ def main():
     upd_json = json.loads(read_text(os.path.join(REPO_ROOT, "updates.json")))
     for cid in card_ids:
         if cid not in MODULE_SPECS or cid not in gov_json.get("health", {}) or cid not in upd_json.get("items", {}):
-            failures.append(f"Gate6: card '{cid}' missing from governance/updates")
+            failures.append("Gate6: card '%s' missing from governance/updates" % cid)
 
     # Gate 7: Zero broken local links
     for p in html_files:
@@ -94,39 +100,52 @@ def main():
             if os.path.isdir(target):
                 target = os.path.join(target, "index.html")
             if not os.path.exists(target):
-                failures.append(f"Gate7({rel}): broken local {attr}='{val}'")
+                failures.append("Gate7(%s): broken local %s='%s'" % (rel, attr, val))
 
-    # Gate 8: JS syntax check
+    # Gate 8: JS syntax check (Py 3.6 - 3.12 safe)
     js_files = [p for p in glob.glob(os.path.join(REPO_ROOT, "**", "*.js"), recursive=True) if "vendor" not in p]
     for p in js_files:
-        res = subprocess.run(["node", "--check", p], capture_output=True, text=True)
-        if res.returncode != 0:
-            failures.append(f"Gate8({os.path.relpath(p, REPO_ROOT)}): {res.stderr.strip()[:160]}")
+        proc = subprocess.Popen(["node", "--check", p], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        _, err = proc.communicate()
+        if proc.returncode != 0:
+            failures.append("Gate8(%s): %s" % (os.path.relpath(p, REPO_ROOT), err.decode("utf-8", "replace").strip()[:160]))
 
     # Gate 9: Non-empty HTML + strict JSON (0 NaN/Inf + updated_at first key)
     for p in html_files:
         if os.path.getsize(p) < 1000:
-            failures.append(f"Gate9({os.path.relpath(p, REPO_ROOT)}): HTML < 1000B")
+            failures.append("Gate9(%s): HTML < 1000B" % os.path.relpath(p, REPO_ROOT))
     for jf in sorted(glob.glob(os.path.join(REPO_ROOT, "data", "*.json"))):
         raw = read_text(jf)
         if re.search(r'(?<!")\b(NaN|Infinity|-Infinity)\b(?!")', raw):
-            failures.append(f"Gate9({os.path.relpath(jf, REPO_ROOT)}): contains NaN/Infinity")
+            failures.append("Gate9(%s): contains NaN/Infinity" % os.path.relpath(jf, REPO_ROOT))
         d = json.loads(raw)
         if next(iter(d.keys()), None) != "updated_at":
-            failures.append(f"Gate9({os.path.relpath(jf, REPO_ROOT)}): updated_at is not first key")
+            failures.append("Gate9(%s): updated_at is not first key" % os.path.relpath(jf, REPO_ROOT))
 
     # Gate 10: Every scripts/build_*.py must be wired into .github/workflows/*.yml
     wf_all = "\n".join(read_text(w) for w in glob.glob(os.path.join(REPO_ROOT, ".github", "workflows", "*.yml")))
     for bs in sorted(glob.glob(os.path.join(REPO_ROOT, "scripts", "build_*.py"))):
         if os.path.basename(bs) not in wf_all:
-            failures.append(f"Gate10: {os.path.basename(bs)} not wired into any CI workflow")
+            failures.append("Gate10: %s not wired into any CI workflow" % os.path.basename(bs))
+
+    # Gate 11: Performance & Scientific Coach Hygiene (no Cache-Control no-store meta; every game passes explicit empirical card)
+    for p in html_files:
+        rel = os.path.relpath(p, REPO_ROOT)
+        if "no-store" in read_text(p):
+            failures.append("Gate11(%s): contains Cache-Control no-store meta" % rel)
+    for cid in card_ids:
+        app_p = os.path.join(REPO_ROOT, cid, "app.js")
+        if os.path.exists(app_p):
+            at = read_text(app_p)
+            if "renderCoach(" in at and "empirical:" not in at:
+                failures.append("Gate11(%s/app.js): renderCoach() missing explicit empirical benchmark" % cid)
 
     if failures:
-        print(f"GAME AUDIT FAILED ({len(failures)} issues):")
+        print("GAME AUDIT FAILED (%d issues):" % len(failures))
         for f in failures:
             print("  -", f)
         sys.exit(1)
-    print(f"ALL 10 GAME PARITY GATES PASSED ({len(html_files)} HTML pages, {len(card_ids)} game cards, {len(js_files)} JS files).")
+    print("ALL 11 GAME PARITY & SCIENTIFIC COACH GATES PASSED (%d HTML pages, %d game cards, %d JS files)." % (len(html_files), len(card_ids), len(js_files)))
 
 
 if __name__ == "__main__":

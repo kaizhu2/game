@@ -2,12 +2,14 @@
   'use strict';
 
   var PRE = 120, FWD = 120;
-  var state = { items: [], stocks: {}, rvMap: {}, siMap: {}, bySector: {}, round: null, revealed: false, fundPicks: 0, momPicks: 0, ind: { ma: true, boll: true, amt: true, macd: true } };
+  var state = { items: [], stocks: {}, rvMap: {}, bySector: {}, round: null, revealed: false, trendPicks: 0, revPicks: 0, ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
 
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    WBCoach.registerChart(ch);
+    return ch;
   }
   function fmt(v, d) { return (v === null || v === undefined || !isFinite(v)) ? '—' : Number(v).toFixed(d === undefined ? 1 : d); }
   function fmtSgn(v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
@@ -24,7 +26,7 @@
   }
 
   function buildLeg(it, st, idxs, t0Idx) {
-    var base = st.c[idxs[t0Idx]]; // normalize T0 = 100
+    var base = st.c[idxs[t0Idx]];
     var ohlc = [], closes = [], amts = [], vols = [];
     for (var j = 0; j < idxs.length; j++) {
       var k = idxs[j];
@@ -34,21 +36,16 @@
       amts.push(Math.round(st.c[k] * (st.v[k] || 0)));
     }
     var preC = closes.slice(0, t0Idx + 1);
-    var r6m = (closes[t0Idx] / closes[0] - 1) * 100;
-    var fwd6m = (closes[closes.length - 1] / closes[t0Idx] - 1) * 100;
-    var ma20 = WBCoach.sma(preC, 20), ma60 = WBCoach.sma(preC, 60);
-    var m = WBCoach.macd(preC, 12, 26, 9);
-    var rsi14 = WBCoach.rsi(preC, 14);
-    var vr = WBCoach.volRatio(vols, t0Idx);
-    var rv = state.rvMap[it.c] || {}, si = state.siMap[it.c] || {};
+    var setup = WBCoach.analyzeSetup(ohlc, vols, t0Idx, closes.length - 1);
+    var rv = state.rvMap[it.c] || {};
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
     return {
       it: it, ohlc: ohlc, closes: closes, amts: amts,
-      r6m: r6m, fwd: fwd6m, rsi14: rsi14, vr: vr,
-      bullTech: (ma20[t0Idx] && ma60[t0Idx] && closes[t0Idx] > ma20[t0Idx] && ma20[t0Idx] > ma60[t0Idx]),
-      macdPos: (m.dif[t0Idx] !== null && m.dea[t0Idx] !== null && m.dif[t0Idx] > m.dea[t0Idx]),
+      setup: setup,
+      r6m: (closes[t0Idx] / closes[0] - 1) * 100,
+      fwd: (closes[closes.length - 1] / closes[t0Idx] - 1) * 100,
       resLvl: +peak.toFixed(2), supLvl: +trough.toFixed(2),
-      pe: rv.pe_ntm || rv.pe_ttm || null, pb: rv.pb, roe: rv.roe, rev_g: rv.rev_g, si: si.si_pct
+      peNow: rv.pe_ntm || rv.pe_ttm || null, roeNow: rv.roe
     };
   }
 
@@ -79,13 +76,16 @@
   }
 
   function renderCard(label, obj, color) {
-    var title = state.revealed ? (label + '：' + obj.it.n + ' (' + obj.it.c + ') · 后 6M ' + fmtSgn(obj.fwd)) : ('匿名标的 ' + label + '（' + obj.it.m + ' · ' + obj.it.s + '）');
+    var stp = obj.setup;
+    var title = state.revealed
+      ? (label + '：' + obj.it.n + ' (' + obj.it.c + ') · 后续 6M ' + fmtSgn(obj.fwd))
+      : ('匿名标的 ' + label + '（' + obj.it.m + ' · ' + obj.it.s + ' · 纯 PIT 技术卡）');
     return '<div class="clue" style="padding:13px 15px;border-top:3px solid ' + color + '">' +
       '<div style="font-size:14.5px;font-weight:800;margin-bottom:9px;color:' + color + '">' + title + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' +
-        '<div><div class="kl">P/E / P/B</div><div class="kv">' + (obj.pe ? fmt(obj.pe, 1) + 'x' : '—') + '</div><div class="ks">PB ' + fmt(obj.pb, 2) + 'x</div></div>' +
-        '<div><div class="kl">ROE / 营收增速</div><div class="kv">' + fmt(obj.roe, 1) + '%</div><div class="ks">增速 ' + fmtSgn(obj.rev_g) + '</div></div>' +
-        '<div><div class="kl">前 120D 动量</div><div class="kv">' + fmtSgn(obj.r6m) + '</div><div class="ks">RSI ' + fmt(obj.rsi14, 1) + ' · 量比 ' + fmt(obj.vr, 2) + 'x</div></div>' +
+        '<div><div class="kl">前 120D 动量 / 乖离</div><div class="kv">' + fmtSgn(obj.r6m) + '</div><div class="ks">MA20乖离 ' + fmtSgn(stp.bias20) + '</div></div>' +
+        '<div><div class="kl">趋势 / MACD</div><div class="kv" style="font-size:13.5px">' + stp.trendLabel + '</div><div class="ks">' + stp.macdCross + '</div></div>' +
+        '<div><div class="kl">RSI14 / 量比 / 波动</div><div class="kv" style="font-size:14px">' + fmt(stp.rsi0, 1) + ' / ' + fmt(stp.vr, 2) + 'x</div><div class="ks">BOLL %B ' + fmt(stp.pctB, 2) + ' · RV20 ' + fmt(stp.rv20, 0) + '%</div></div>' +
       '</div></div>';
   }
 
@@ -114,9 +114,9 @@
     if (!r) return;
     document.getElementById('roundTitle').textContent = state.revealed
       ? ('擂台揭晓：' + r.A.it.n + ' (' + fmtSgn(r.A.fwd) + ') vs ' + r.B.it.n + ' (' + fmtSgn(r.B.fwd) + ') · 相对超额 ' + fmtSgn(r.A.fwd - r.B.fwd))
-      : ('同行业日 K 对决 [' + r.mkt + ' · ' + r.sec + ']：对比两张日 K 蜡烛图与基本面，盲选未来 6M 胜者');
-    document.getElementById('titleA').textContent = state.revealed ? ('标的 A：' + r.A.it.n + ' (' + r.A.it.c + ') · 后续 6M ' + fmtSgn(r.A.fwd)) : '标的 A · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD';
-    document.getElementById('titleB').textContent = state.revealed ? ('标的 B：' + r.B.it.n + ' (' + r.B.it.c + ') · 后续 6M ' + fmtSgn(r.B.fwd)) : '标的 B · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD';
+      : ('同行业纯 PIT 日 K 对决 [' + r.mkt + ' · ' + r.sec + ']：对比两张日 K 蜡烛图与技术面强弱，盲选未来 6M 胜者');
+    document.getElementById('titleA').textContent = state.revealed ? ('标的 A：' + r.A.it.n + ' (' + r.A.it.c + ') · 后续 6M ' + fmtSgn(r.A.fwd)) : '标的 A · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD / RSI';
+    document.getElementById('titleB').textContent = state.revealed ? ('标的 B：' + r.B.it.n + ' (' + r.B.it.c + ') · 后续 6M ' + fmtSgn(r.B.fwd)) : '标的 B · 120 交易日日 K 蜡烛图 + BOLL / 成交额 / MACD / RSI';
 
     document.getElementById('battleCards').innerHTML = renderCard('A', r.A, '#12874a') + renderCard('B', r.B, '#2b5f8a');
     renderLegChart('chartPairA', r.A, r.dts);
@@ -137,28 +137,31 @@
     var win = pick === winner;
     var pnl = pick === 'A' ? spread : -spread;
     var chosen = pick === 'A' ? r.A : r.B, other = pick === 'A' ? r.B : r.A;
-    if (chosen.r6m > other.r6m) state.momPicks++;
-    if ((chosen.roe || 0) > (other.roe || 0)) state.fundPicks++;
+    if (chosen.r6m >= other.r6m) state.trendPicks++;
+    else state.revPicks++;
 
-    var eloRes = WBGame.recordResult({ gameId: 'pair', win: win, score: win ? (Math.abs(spread) > 15 ? 1 : 0.85) : 0.1, pnl: pnl });
+    var goodProc = chosen.setup.signalBias >= other.setup.signalBias - 0.15;
+    var eloRes = WBGame.recordResult({
+      gameId: 'pair', win: win, score: win ? (Math.abs(spread) > 15 ? 1 : 0.85) : 0.1, pnl: pnl,
+      skills: ['trend', 'momentum', 'volume'],
+      processGood: goodProc
+    });
     var winObj = winner === 'A' ? r.A : r.B, losObj = winner === 'A' ? r.B : r.A;
+    var ws = winObj.setup, ls = losObj.setup;
 
     WBCoach.renderCoach('coachBox', {
       win: win,
+      setup: ws,
       verdict: (win ? '✅ 同业配对胜出！' : '❌ 选错领跑标的！') + ' 胜者 ' + winner + ' (' + winObj.it.n + ') 6M 跑赢 ' + fmtSgn(Math.abs(spread)),
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: winObj.it.c,
-      summary: '在 ' + r.dtT0 + ' → ' + r.dtEnd + ' 期间，<b>' + r.A.it.n + '</b> 录得 ' + fmtSgn(r.A.fwd) + '，<b>' + r.B.it.n + '</b> 录得 ' + fmtSgn(r.B.fwd) + '，多空配对超额 <b>' + fmtSgn(spread) + '</b>。',
+      summary: '在 ' + r.dtT0 + ' → ' + r.dtEnd + ' 期间，<b>' + r.A.it.n + '</b> 录得 ' + fmtSgn(r.A.fwd) + '，<b>' + r.B.it.n + '</b> 录得 ' + fmtSgn(r.B.fwd) + '，多空配对超额 <b>' + fmtSgn(spread) + '</b>。<br/><span style="color:var(--ink3);font-size:11.5px">注：为杜绝未来函数，决策前仅展示 T0 纯历史技术面；当前参考快照 ROE：' + r.A.it.n + ' ' + fmt(r.A.roeNow, 1) + '% vs ' + r.B.it.n + ' ' + fmt(r.B.roeNow, 1) + '%。</span>',
       logic: [
-        '<b>日线趋势强弱对比</b>：胜者 ' + winObj.it.n + ' 在 T0 时点日线' + (winObj.bullTech ? '呈 MA20>MA60 多头排列' : '处于超跌筑底结构') + '、MACD ' + (winObj.macdPos ? '金叉/红柱占优' : '处于低位钝化') + '，对比败者 ' + losObj.it.n + ' 的结构分化清晰。',
-        '<b>基本面质量锚定</b>：同业配对天然剥离行业 Beta，长期胜负由 <b>ROE 差（' + fmt(winObj.roe, 1) + '% vs ' + fmt(losObj.roe, 1) + '%）</b>与 <b>相对估值性价比</b>决定。',
-        '<b>量价背离过滤</b>：优先做多成交额温和放大、回踩 BOLL 中轨不破的一方，回避高位放量长上影滞涨的一方。'
+        '<b>同业相对趋势拆解</b>：胜者 ' + winObj.it.n + ' 在 T0 为「' + ws.trendLabel + ' / ' + ws.macdCross + '」（综合技术分 ' + ws.signalBias + '），败者 ' + losObj.it.n + ' 为「' + ls.trendLabel + ' / ' + ls.macdCross + '」（技术分 ' + ls.signalBias + '）。',
+        '<b>波动率与超买超卖对比</b>：胜者 T0 Wilder RSI=' + fmt(ws.rsi0, 1) + '、BOLL %B=' + fmt(ws.pctB, 2) + '、MA20乖离 ' + fmtSgn(ws.bias20) + '；败者 RSI=' + fmt(ls.rsi0, 1) + '、%B=' + fmt(ls.pctB, 2) + '、乖离 ' + fmtSgn(ls.bias20) + '。',
+        '<b>资金流向校验</b>：胜者 T0 量价表现为「' + ws.volLabel + '（5D量比 ' + fmt(ws.vr, 2) + 'x）」，配对交易中资金持续流入且回踩 MA20 不破的一方往往在 6M 内持续拉大剪刀差。'
       ],
-      indicators: [
-        '<b>左右同步日 K + MA20/MA60</b>：同屏对比哪一方站稳生命线且均线斜率更陡峭。',
-        '<b>BOLL 上下轨 + MACD 动能柱</b>：识别一方处于主升浪发散、另一方已出现顶背离的剪刀差机会。',
-        '<b>成交额柱状图</b>：确认机构主买资金正在向哪只同业龙头集中。'
-      ],
-      empirical: WBCoach.EMPIRICAL.pair_rel
+      empirical: WBCoach.EMPIRICAL.pair_rel,
+      showBase60: false
     });
 
     renderRound();
@@ -168,11 +171,11 @@
   function renderStats() {
     var acc = WBGame.loadAccount();
     var g = acc.byGame.pair || { rounds: 0, wins: 0, eloDelta: 0 };
-    var styleTxt = (state.fundPicks + state.momPicks) < 2 ? '待样本积累' : (state.fundPicks >= state.momPicks ? '基本面质量派' : '趋势动量派');
+    var styleTxt = (state.trendPicks + state.revPicks) < 2 ? '待样本积累' : (state.trendPicks >= state.revPicks ? '顺势强者恒强派' : '低位均值回归派');
     var kpis = [
       { l: '日 K 擂台场次', v: g.rounds + ' 场', s: '同业配对胜率 ' + (g.rounds ? (g.wins / g.rounds * 100).toFixed(0) + '%' : '—') },
       { l: '本项 ELO 贡献', v: (g.eloDelta >= 0 ? '+' : '') + g.eloDelta, s: '全站 ELO ' + acc.elo, col: g.eloDelta >= 0 ? '#12874a' : '#c8322b' },
-      { l: '你的选股流派', v: styleTxt, s: '质量选择 ' + state.fundPicks + ' · 动量选择 ' + state.momPicks },
+      { l: '你的看图流派', v: styleTxt, s: '追强 ' + state.trendPicks + ' · 抄弱 ' + state.revPicks },
       { l: '当前段位', v: WBGame.getTier(acc.elo).icon + ' ' + WBGame.getTier(acc.elo).name, s: '连胜 ' + acc.streak + ' 场' }
     ];
     document.getElementById('statKpis').innerHTML = kpis.map(function (c) {
@@ -191,19 +194,17 @@
 
     Promise.all([
       WBGame.fetchAllDaily(),
-      WBGame.fetchToolsJSON('rv/data/rv_snapshot.json').catch(function () { return { items: [] }; }),
-      WBGame.fetchToolsJSON('si/data/si_snapshot.json').catch(function () { return { items: [] }; })
+      WBGame.fetchToolsJSON('rv/data/rv_snapshot.json').catch(function () { return { items: [] }; })
     ]).then(function (res) {
       state.items = res[0].index.items || [];
       state.stocks = res[0].stocks || {};
       (res[1].items || []).forEach(function (x) { state.rvMap[x.c] = x; });
-      (res[2].items || []).forEach(function (x) { state.siMap[x.c] = x; });
       state.items.forEach(function (it) {
         if (!it.s) return;
         var k = it.m + '|' + it.s;
         (state.bySector[k] = state.bySector[k] || []).push(it);
       });
-      document.getElementById('asof').textContent = Object.keys(state.bySector).length + ' 个同业日 K 分组 · 5Y 真实蜡烛图';
+      document.getElementById('asof').textContent = Object.keys(state.bySector).length + ' 个同业纯 PIT 日 K 分组';
       renderStats();
       pickRound();
     }).catch(function (err) {

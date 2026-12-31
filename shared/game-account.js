@@ -12,6 +12,15 @@
     { min: 1900, max: 9999, name: '传奇索罗斯级', en: 'Grandmaster', color: '#dc2626', icon: '🔥' }
   ];
 
+  var SKILL_DEFS = [
+    { k: 'trend',     name: '均线趋势', desc: 'MA5/20/60 排列、斜率与乖离率' },
+    { k: 'momentum',  name: '动能背离', desc: 'MACD 零轴结构与 Wilder RSI(14)' },
+    { k: 'vol_boll',  name: '布林波动', desc: 'BOLL %B、带宽收口与超跌共振' },
+    { k: 'volume',    name: '量价K线',  desc: '成交额量比、OBV 与关键 K 线形态' },
+    { k: 'risk',      name: '风控止损', desc: 'ATR 止损纪律、回撤控制与处置效应' },
+    { k: 'fund_evt',  name: '基本面/事件', desc: '财报预期差、财务指纹与风格轮动' }
+  ];
+
   function defaultAccount() {
     return {
       nickname: '买方交易员',
@@ -23,6 +32,7 @@
       bestStreak: 0,
       eloHist: [1200],
       byGame: {},
+      skills: {},
       createdAt: new Date().toISOString().slice(0, 10)
     };
   }
@@ -32,6 +42,7 @@
       var raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (raw && typeof raw.elo === 'number') {
         raw.byGame = raw.byGame || {};
+        raw.skills = raw.skills || {};
         raw.eloHist = Array.isArray(raw.eloHist) ? raw.eloHist : [raw.elo];
         return raw;
       }
@@ -89,8 +100,33 @@
     g.eloDelta += delta;
     if (typeof opts.pnl === 'number' && opts.pnl > g.bestPnl) g.bestPnl = +opts.pnl.toFixed(1);
     acc.byGame[gid] = g;
+
+    // Update 6-dimension technical literacy skill mastery
+    var sks = Array.isArray(opts.skills) && opts.skills.length ? opts.skills : ['trend'];
+    var skWin = typeof opts.processGood === 'boolean' ? opts.processGood : (score >= 0.5);
+    sks.forEach(function (sk) {
+      var cur = acc.skills[sk] || { n: 0, ok: 0 };
+      cur.n += 1;
+      if (skWin) cur.ok += 1;
+      acc.skills[sk] = cur;
+    });
+
     save(acc);
     return { delta: delta, elo: acc.elo, tier: getTier(acc.elo), acc: acc };
+  }
+
+  function renderSkillsHtml(acc) {
+    acc = acc || load();
+    return '<div class="skill-grid">' + SKILL_DEFS.map(function (s) {
+      var d = (acc.skills && acc.skills[s.k]) || { n: 0, ok: 0 };
+      var pct = d.n ? Math.round(d.ok / d.n * 100) : 0;
+      var col = !d.n ? 'var(--ink3)' : (pct >= 65 ? '#12874a' : (pct >= 45 ? '#d97706' : '#c8322b'));
+      return '<div class="skill-chip" title="' + s.desc + '">' +
+        '<div class="sk-top"><span>' + s.name + '</span><b style="color:' + col + '">' + (d.n ? (pct + '%') : '待测') + '</b></div>' +
+        '<div class="sk-bar"><i style="width:' + (d.n ? pct : 0) + '%;background:' + col + '"></i></div>' +
+        '<div class="sk-sub">' + (d.n ? (d.ok + '/' + d.n + ' 达标') : s.desc) + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
   }
 
   function ensureModal() {
@@ -100,7 +136,7 @@
     div.className = 'acc-backdrop';
     div.innerHTML =
       '<div class="acc-modal">' +
-        '<h3><span>个人投研账户 &amp; ELO 段位</span><button id="wbAccClose" class="btn-sm" type="button">关闭</button></h3>' +
+        '<h3><span>个人投研账户 &amp; 6 维看图熟练度</span><button id="wbAccClose" class="btn-sm" type="button">关闭</button></h3>' +
         '<div class="acc-row"><span style="font-size:12px;color:var(--ink3)">交易员昵称</span><input id="wbAccNick" type="text" maxlength="20"><button id="wbAccSaveNick" class="btn-sm" type="button">保存</button></div>' +
         '<div id="wbAccBody"></div>' +
         '<div class="acc-row" style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)">' +
@@ -142,7 +178,7 @@
       rd.readAsText(f);
     };
     document.getElementById('wbAccReset').onclick = function () {
-      if (!confirm('确认重置个人 ELO 积分与全部 8 个游戏战绩？')) return;
+      if (!confirm('确认重置个人 ELO 积分、6 维技能掌握度与全部 8 个游戏战绩？')) return;
       save(defaultAccount());
       refreshModal();
     };
@@ -169,11 +205,13 @@
         '<span style="font-size:12px;color:var(--ink3);margin-left:auto">历史最高 ' + acc.peakElo + ' · 连胜 ' + acc.streak + ' (纪录 ' + acc.bestStreak + ')</span>' +
       '</div>' +
       '<div class="acc-bar-wrap"><div class="acc-bar-fill" style="width:' + pct + '%"></div></div>' +
-      '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:12px">' +
+      '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:10px">' +
         (next ? ('距离下一段位 <b>' + next.name + ' (' + next.min + ')</b> 还差 ' + (next.min - acc.elo) + ' 分') : '已达最高传奇段位！') +
         ' · 总场次 <b>' + acc.rounds + '</b> · 综合胜率 <b>' + wr + '</b>' +
       '</div>' +
-      '<div class="tbl-wrap"><table><thead><tr><th>训练项目</th><th>局数</th><th>胜率</th><th>累计 ELO</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '<div style="font-size:12px;font-weight:700;color:var(--blue);margin:8px 0 6px">6 维看图与技术指标掌握度（基于决策过程质量）</div>' +
+      renderSkillsHtml(acc) +
+      '<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>训练项目</th><th>局数</th><th>胜率</th><th>累计 ELO</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
   function openModal() {
@@ -194,7 +232,7 @@
       holder.id = 'eloBadgeBtn';
       holder.type = 'button';
       holder.className = 'elo-pill';
-      holder.title = '查看个人投研账户与 ELO 段位';
+      holder.title = '查看个人投研账户、ELO 段位与 6 维看图掌握度';
       holder.onclick = openModal;
       if (toggles && toggles.parentNode === hd) hd.insertBefore(holder, toggles);
       else hd.appendChild(holder);
@@ -256,11 +294,13 @@
   }
 
   window.WBGame = {
+    SKILL_DEFS: SKILL_DEFS,
     loadAccount: load,
     saveAccount: save,
     getTier: getTier,
     getNextTier: getNextTier,
     recordResult: recordResult,
+    renderSkillsHtml: renderSkillsHtml,
     openAccountModal: openModal,
     renderHeaderBadge: renderHeaderBadge,
     fetchToolsJSON: fetchToolsJSON,

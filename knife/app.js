@@ -2,16 +2,14 @@
   'use strict';
 
   var PRE = 180, FWD = 180;
-  var state = { items: [], stocks: {}, rvMap: {}, siMap: {}, mkt: 'ALL', pool: [], round: null, revealed: false, survive: 0, caught: 0, trapBait: 0, ind: { ma: true, boll: true, amt: true, macd: true } };
+  var state = { items: [], stocks: {}, rvMap: {}, siMap: {}, mkt: 'ALL', pool: [], round: null, revealed: false, survive: 0, caught: 0, trapBait: 0, ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
 
-  function upDown() {
-    var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
-    return mode === 'cn' ? { up: '#c8322b', dn: '#1f8a5f' } : { up: '#12874a', dn: '#c8362b' };
-  }
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    WBCoach.registerChart(ch);
+    return ch;
   }
   function fmtSgn(v) { return (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
 
@@ -42,41 +40,43 @@
     for (var j = t0 - PRE; j <= t0 + FWD; j++) {
       ohlcAll.push([+(st.o[j] / pk * 100).toFixed(2), +(st.c[j] / pk * 100).toFixed(2), +(st.l[j] / pk * 100).toFixed(2), +(st.h[j] / pk * 100).toFixed(2)]);
       closeAll.push(+(st.c[j] / pk * 100).toFixed(2));
-      volAll.push(st.v[j]);
+      volAll.push(st.v[j] || 0);
       amtAll.push(Math.round(st.c[j] * (st.v[j] || 0)));
       dtAll.push(st.d[j]);
     }
     var rv = state.rvMap[pick.it.c] || {};
     var si = state.siMap[pick.it.c] || {};
-    var preC = closeAll.slice(0, PRE + 1);
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, PRE, PRE + FWD);
     state.round = {
       it: pick.it, dd: pick.dd,
       dt0: dtAll[0], dtT0: dtAll[PRE], dtEnd: dtAll[PRE + FWD],
       dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll, amtAll: amtAll,
-      ma20: WBCoach.sma(closeAll, 20), ma60: WBCoach.sma(closeAll, 60),
-      rsi14: WBCoach.rsi(preC, 14), vr: WBCoach.volRatio(volAll, PRE),
-      pe: rv.pe_ntm || rv.pe_ttm || null, pb: rv.pb, roe: rv.roe, fcf_y: rv.fcf_y, rev_g: rv.rev_g, si_pct: si.si_pct,
+      setup: setup,
+      peNow: rv.pe_ntm || rv.pe_ttm || null, roeNow: rv.roe, fcfNow: rv.fcf_y, siNow: si.si_pct,
       fwd1y: (closeAll[PRE + FWD] / closeAll[PRE] - 1) * 100,
       t0Norm: closeAll[PRE]
     };
     state.revealed = false;
+    WBCoach.refreshHintDrawer('indBar', setup);
     renderRound();
   }
 
   function renderRound() {
     var r = state.round;
     if (!r) return;
+    var stp = r.setup;
     document.getElementById('roundTitle').textContent = state.revealed
       ? ('飞刀揭晓：' + r.it.n + ' (' + r.it.c + ') · 暴跌 ' + r.dd.toFixed(1) + '% 后 180 交易日 ' + fmtSgn(r.fwd1y))
-      : ('日 K 暴跌 ' + r.dd.toFixed(1) + '%！判断这是「黄金坑」还是「价值陷阱」？');
+      : ('日 K 暴跌 ' + r.dd.toFixed(1) + '%！纯 PIT 看图判断「黄金坑」还是「价值陷阱」？');
 
+    // Strictly pure-PIT clues before decision (ZERO 2026 fundamental look-ahead leakage!)
     var clues = [
-      { l: '高点最大回撤', v: r.dd.toFixed(1) + '%', s: r.it.m + ' · ' + r.it.s, col: '#c8322b' },
-      { l: '参考 P/E / P/B', v: (r.pe ? r.pe.toFixed(1) + 'x' : '亏损/无PE'), s: 'P/B ' + (r.pb ? r.pb.toFixed(2) + 'x' : '—') },
-      { l: 'ROE / FCF 现金流', v: (r.roe !== undefined && r.roe !== null ? r.roe.toFixed(1) + '%' : '—'), s: 'FCF Yield ' + (r.fcf_y !== undefined && r.fcf_y !== null ? r.fcf_y.toFixed(1) + '%' : '—') },
-      { l: '营收增速 (基本面)', v: (r.rev_g !== undefined && r.rev_g !== null ? fmtSgn(r.rev_g) : '—'), s: r.rev_g < 0 ? '⚠ 营收负增长警惕陷阱' : '成长韧性校验' },
-      { l: '14D RSI / 5D量比', v: (r.rsi14 !== null ? r.rsi14.toFixed(1) : '—') + ' / ' + (r.vr !== null ? r.vr.toFixed(2) + 'x' : '—'), s: r.vr > 1.5 ? '底部明显放量换手' : '量能尚未明显放大' },
-      { l: '空头占比 (SI%)', v: (r.si_pct !== undefined && r.si_pct !== null ? r.si_pct.toFixed(1) + '%' : '—'), s: '180D 日 K 蜡烛图' }
+      { l: '高点最大回撤', v: r.dd.toFixed(1) + '%', s: r.it.m + ' · ' + r.it.s + '（零未来泄露）', col: '#c8322b' },
+      { l: 'MA20 右侧站回状态', v: stp.above20 ? '✅ 已站回 MA20' : '⚠ 仍在 MA20 下方', s: 'MA20乖离 ' + (stp.bias20 !== null ? fmtSgn(stp.bias20) : '—') + ' · 实证站回中位高 +11.3pt', col: stp.above20 ? '#12874a' : '#d97706' },
+      { l: 'Wilder RSI(14) / MACD', v: stp.rsi0 !== null ? stp.rsi0.toFixed(1) : '—', s: stp.macdCross + (stp.macdDiv.indexOf('疑似') >= 0 ? ' · ' + stp.macdDiv : '') },
+      { l: 'BOLL %B / 20D年化波动', v: (stp.pctB !== null ? stp.pctB.toFixed(2) : '—') + ' / ' + (stp.rv20 !== null ? stp.rv20 + '%' : '—'), s: stp.bollLabel },
+      { l: '5D量比 / 底部K线形态', v: stp.vr !== null ? stp.vr.toFixed(2) + 'x' : '—', s: stp.volLabel + ' · ' + stp.candlePat },
+      { l: '14D ATR% / 止损参考', v: stp.atrPct !== null ? stp.atrPct + '%' : '—', s: '2×ATR 左侧风控位 ' + stp.stopLong }
     ];
     document.getElementById('clueGrid').innerHTML = clues.map(function (c) {
       return '<div class="clue"><div class="kl">' + c.l + '</div><div class="kv"' + (c.col ? ' style="color:' + c.col + '"' : '') + '>' + c.v + '</div><div class="ks">' + c.s + '</div></div>';
@@ -90,14 +90,21 @@
       { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '接飞刀点 T0', color: '#3b82f6', fontSize: 10.5 } },
       { yAxis: 100, lineStyle: { type: 'dotted', color: '#94a3b8' }, label: { formatter: '前高 100', fontSize: 10 } }
     ];
+    var markPoints = [];
     if (state.revealed) {
       markLines.push({ yAxis: r.t0Norm, lineStyle: { type: 'dotted', color: '#d97706', width: 1.4 }, label: { formatter: '抄底成本 ' + r.t0Norm, color: '#d97706', fontSize: 10 } });
+      markLines.push({ yAxis: stp.stopLong, lineStyle: { type: 'dashed', color: '#c8322b', width: 1.2 }, label: { formatter: '2×ATR止损 ' + stp.stopLong, color: '#c8322b', fontSize: 9.5 } });
+      if (stp.fwd) {
+        markPoints.push({ name: 'MFE', coord: [stp.fwd.hiIdx, stp.fwd.hiVal], value: '高+' + stp.fwd.mfeLong + '%', itemStyle: { color: '#12874a' } });
+        markPoints.push({ name: 'MAE', coord: [stp.fwd.loIdx, stp.fwd.loVal], value: '低' + stp.fwd.maeLong + '%', itemStyle: { color: '#c8322b' } });
+      }
     }
 
     var ch = getChart('chartKnife');
     if (ch) {
       ch.setOption(WBCoach.buildCandleOption({
-        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind, markLines: markLines,
+        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind,
+        markLines: markLines, markPoints: markPoints,
         yName: '前高=100', zoomStart: state.revealed ? 0 : 15
       }), true);
     }
@@ -111,34 +118,40 @@
 
   function submit(dir) {
     if (state.revealed || !state.round) return;
-    var r = state.round;
+    var r = state.round, stp = r.setup;
     state.revealed = true;
     var pnl = dir === 1 ? r.fwd1y : (dir === -1 ? -r.fwd1y : 0);
     if (dir === 1) {
       state.caught++;
       if (r.fwd1y > 0) state.survive++;
-      else if (r.pe && r.pe < 15) state.trapBait++;
+      else if (!stp.above20) state.trapBait++;
     }
     var win = dir === 0 ? (Math.abs(r.fwd1y) < 12) : (pnl > 0);
     var score = dir === 0 ? 0.55 : (pnl > 20 ? 1 : (pnl > 0 ? 0.8 : (pnl > -15 ? 0.2 : 0)));
-    var eloRes = WBGame.recordResult({ gameId: 'knife', win: win, score: score, pnl: pnl });
+    // Good crash process: buying only when reclaimed MA20 or oversold BOLL+RSI<32, avoiding when below MA20 with heavy down volume
+    var goodProc = (dir === 1 && (stp.above20 || (stp.pctB <= 0.1 && stp.rsi0 <= 32))) || (dir === -1 && !stp.above20) || (dir === 0 && !stp.above20);
+    var eloRes = WBGame.recordResult({
+      gameId: 'knife', win: win, score: score, pnl: pnl,
+      skills: ['trend', 'vol_boll', 'volume', 'risk'],
+      processGood: goodProc
+    });
+
+    var nowRef = (r.peNow ? ('当前最新快照参考（非 T0 历史）：PE ' + r.peNow.toFixed(1) + 'x' + (r.roeNow != null ? (' · ROE ' + r.roeNow.toFixed(1) + '%') : '')) : '');
 
     WBCoach.renderCoach('coachBox', {
       win: win,
-      verdict: (win ? '✅ 排雷/抄底成功！' : '🩸 空手接白刃受伤！') + ' ' + r.it.n + ' (' + r.it.c + ') 后续 180D ' + fmtSgn(r.fwd1y),
+      userDir: dir,
+      setup: stp,
+      verdict: (win ? '✅ 排雷/抄底成功！' : '🩸 空手接白刃受伤！') + ' ' + r.it.n + ' (' + r.it.c + ') 后续 180 交易日 ' + fmtSgn(r.fwd1y),
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.it.c,
-      summary: '该案例为 <b>' + (r.fwd1y > 15 ? '真黄金坑（+180D ' + fmtSgn(r.fwd1y) + '）' : (r.fwd1y < -15 ? '价值陷阱（继续暴跌 ' + fmtSgn(r.fwd1y) + '）' : '底部横盘磨底')) + '</b>。暴跌段结束于 ' + r.dtT0 + '（回撤 ' + r.dd.toFixed(1) + '%）。',
+      summary: '该案例为 <b>' + (r.fwd1y > 15 ? '真黄金坑（+180D ' + fmtSgn(r.fwd1y) + '）' : (r.fwd1y < -15 ? '价值陷阱（继续暴跌 ' + fmtSgn(r.fwd1y) + '）' : '底部横盘磨底（' + fmtSgn(r.fwd1y) + '）')) + '</b>。暴跌段截至 ' + r.dtT0 + '（回撤 ' + r.dd.toFixed(1) + '%）。' + (nowRef ? '<br/><span style="color:var(--ink3);font-size:11.5px">' + nowRef + '</span>' : ''),
       logic: [
-        '<b>日 K 底部放量信号</b>：真底部通常伴随恐慌盘放量出清（量比 ' + (r.vr || '—') + 'x）以及长下影止跌阳线，且随后不再创收盘新低。',
-        '<b>基本面排雷铁律</b>：低静态 PE 不等于安全，必须核验 FCF 现金流与营收增速是否止跌；若业绩持续下修，跌 40% 后仍可再腰斩。',
-        '<b>右侧 MA20/MA60 金叉</b>：在日线重新站稳 MA20 并突破 MA60 前，稳健资金应控制试错仓位。'
+        '<b>右侧 MA20 确认铁律</b>：T0 时点股价' + (stp.above20 ? '已重新站回 MA20 上方（符合右侧确认标准）' : '仍压在 MA20 下方（左侧硬接需忍受更大水下回撤）') + '。5Y 实证表明腰斩后站回 MA20 再介入，180D 中位收益可达 +18.57%，远胜水下硬接（+7.23%）。',
+        '<b>底部放量出清 vs 缩量阴跌</b>：T0 5D 量比 <b>' + (stp.vr !== null ? stp.vr + 'x' : '—') + '</b>，K 线形态为「' + stp.candlePat + '」。真底常见「恐慌放量长下影 + 二次探底缩量不破前低」。',
+        '<b>止损与仓位纪律</b>：即便高回撤后仍有 ~36%–43% 概率继续下探，抄底试错必须依托 <b>2×ATR 止损位（' + stp.stopLong + '）</b>分批建仓，绝不一次满仓赌底。'
       ],
-      indicators: [
-        '<b>日 K 蜡烛图 + 成交量柱</b>：细看 T0 附近是否出现「放量长下影 / 缩量二次探底不破前低」。',
-        '<b>紫线 MA20 + 蓝虚线 MA60</b>：下跌趋势扭转的右侧确认信号。',
-        '<b>橙色成本线 (' + r.t0Norm + ')</b>：衡量左侧抄底的水下煎熬期。'
-      ],
-      empirical: WBCoach.EMPIRICAL.crash_right
+      empirical: WBCoach.EMPIRICAL.crash_right,
+      showBase60: false
     });
 
     renderRound();
@@ -150,10 +163,10 @@
     var g = acc.byGame.knife || { rounds: 0, wins: 0, eloDelta: 0 };
     var survRate = state.caught ? (state.survive / state.caught * 100).toFixed(0) + '%' : '—';
     var kpis = [
-      { l: '日 K 腰斩案例池', v: state.pool.length + ' 宗', s: '真实回撤 >40% 暴跌股' },
+      { l: '日 K 腰斩案例池', v: state.pool.length + ' 宗', s: '真实回撤 >40% 纯 PIT 题库' },
       { l: '接飞刀累计战绩', v: g.rounds + ' 局', s: '胜率 ' + (g.rounds ? (g.wins / g.rounds * 100).toFixed(0) + '%' : '—') },
       { l: '空手接白刃存活率', v: survRate, s: '抄底 ' + state.caught + ' 次存活 ' + state.survive + ' 次', col: state.caught && state.survive / state.caught >= 0.5 ? '#12874a' : '#c8322b' },
-      { l: '低 PE 陷阱中招', v: state.trapBait + ' 次', s: '全站 ELO ' + acc.elo }
+      { l: '水下硬接踩坑', v: state.trapBait + ' 次', s: 'MA20 下方左侧抄底失败 · ELO ' + acc.elo }
     ];
     document.getElementById('statKpis').innerHTML = kpis.map(function (c) {
       return '<div class="kpi"><div class="kl">' + c.l + '</div><div class="kv"' + (c.col ? ' style="color:' + c.col + '"' : '') + '>' + c.v + '</div><div class="ks">' + c.s + '</div></div>';
@@ -179,7 +192,9 @@
 
   function init() {
     bindEvents();
-    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound);
+    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound, {
+      getSetup: function () { return state.round ? state.round.setup : null; }
+    });
     Promise.all([
       WBGame.fetchAllDaily(),
       WBGame.fetchToolsJSON('rv/data/rv_snapshot.json').catch(function () { return { items: [] }; }),
@@ -190,7 +205,7 @@
       (res[1].items || []).forEach(function (x) { state.rvMap[x.c] = x; });
       (res[2].items || []).forEach(function (x) { state.siMap[x.c] = x; });
       buildPool();
-      document.getElementById('asof').textContent = '已筛选 ' + state.pool.length + ' 宗日 K 腰斩案例';
+      document.getElementById('asof').textContent = '已筛选 ' + state.pool.length + ' 宗纯 PIT 日 K 腰斩案例';
       renderStats();
       pickRound();
     }).catch(function (err) {

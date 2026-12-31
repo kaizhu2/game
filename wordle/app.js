@@ -2,13 +2,15 @@
   'use strict';
 
   var MAX_TRIES = 6;
-  var state = { pool: [], byCode: {}, dailyStocks: {}, target: null, guesses: [], done: false, ind: { ma: true, boll: true, amt: true, macd: true } };
+  var state = { pool: [], byCode: {}, dailyStocks: {}, target: null, guesses: [], done: false, ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
 
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    WBCoach.registerChart(ch);
+    return ch;
   }
   function fmt(v, d) { return (v === null || v === undefined || !isFinite(v)) ? '—' : Number(v).toFixed(d === undefined ? 1 : d); }
   function fmtSgn(v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
@@ -39,21 +41,41 @@
     document.getElementById('guessInp').disabled = true;
     var t = state.target, tries = state.guesses.length;
     var score = win ? Math.max(0.6, 1 - (tries - 1) * 0.08) : 0.1;
-    var eloRes = WBGame.recordResult({ gameId: 'wordle', win: win, score: score, pnl: win ? (7 - tries) * 10 : -15 });
+    var eloRes = WBGame.recordResult({
+      gameId: 'wordle', win: win, score: score, pnl: win ? (7 - tries) * 10 : -15,
+      skills: ['fund_evt'],
+      processGood: win
+    });
+
+    // Analyze latest 250D technical regime so player learns both fundamental fingerprint & current chart character!
+    var st = state.dailyStocks[t.c];
+    var setupNow = null;
+    if (st && st.c.length >= 80) {
+      var n = Math.min(250, st.c.length), s0 = st.c.length - n;
+      var ohlc = [], vols = [];
+      for (var j = s0; j < st.c.length; j++) {
+        ohlc.push([st.o[j], st.c[j], st.l[j], st.h[j]]);
+        vols.push(st.v[j] || 0);
+      }
+      setupNow = WBCoach.analyzeSetup(ohlc, vols, ohlc.length - 1);
+    }
+
+    var moatDesc = (t.roe >= 20 && t.gm >= 50) ? '典型高 ROE + 高毛利宽护城河龙头'
+      : (t.dy >= 4 ? '高股息现金牛 / 防御价值型标的'
+      : (t.rev_g >= 20 ? '高营收增速成长扩张型龙头' : '周期/均衡型核心权重股'));
 
     WBCoach.renderCoach('coachBox', {
       win: win,
+      setup: setupNow,
       verdict: (win ? ('🕵️ 破案成功！第 ' + tries + ' 步锁定真相：') : '❌ 悬案未破！正确答案：') + t.sn + ' (' + t.c + ')',
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: t.c,
-      summary: '<b>' + t.sn + ' (' + t.c + ')</b> 属于 ' + t.m + '「' + t.s + '」板块，市值 $' + fmt(t.mc, 0) + 'B，5Y 累计涨跌 <b>' + fmtSgn(t.r5y) + '</b>，最大回撤 ' + fmt(t.mdd, 1) + '%。',
+      summary: '<b>' + t.sn + ' (' + t.c + ')</b> 属于 ' + t.m + '「' + t.s + '」板块，市值 $' + fmt(t.mc, 0) + 'B，5Y 累计涨跌 <b>' + fmtSgn(t.r5y) + '</b>，5Y 最大回撤 ' + fmt(t.mdd, 1) + '%（' + moatDesc + '）。',
       logic: [
-        '<b>蓝筹财务指纹记忆</b>：通过「行业 + ROE (' + fmt(t.roe, 1) + '%) + 毛利率 (' + fmt(t.gm, 1) + '%) + 估值中枢 (' + fmt(t.pe, 1) + 'x)」快速缩圈。',
-        '<b>近 1 年日 K 股性复盘</b>：观察下方近 250 个交易日的真实蜡烛图与 MA60 季线支撑特征。'
+        '<b>财务指纹拆解</b>：ROE ' + fmt(t.roe, 1) + '%、毛利率 ' + fmt(t.gm, 1) + '%、营收增速 ' + fmtSgn(t.rev_g) + '、P/E ' + fmt(t.pe, 1) + 'x、股息率 ' + fmt(t.dy, 2) + '%——结合行业属性可迅速定位其在三地龙头中的独特坐标。',
+        '<b>近 250 日 K 线股性对照</b>：' + (setupNow ? ('当前最新日 K 处于「' + setupNow.trendLabel + ' / ' + setupNow.macdCross + '」，Wilder RSI=' + fmt(setupNow.rsi0, 1) + '，20D 年化波动率 ' + fmt(setupNow.rv20, 0) + '%。') : '对照下方真实日 K 与均线结构，建立基本面与图表股性的联动记忆。')
       ],
-      indicators: [
-        '<b>近 250D 真实日 K 蜡烛图 + 成交量</b>：支持滚轮缩放复盘该龙头近一年走势。',
-        '<b>紫线 MA20 / 蓝虚线 MA60</b>：中长期多空分水岭。'
-      ]
+      empirical: WBCoach.EMPIRICAL.wordle_fp,
+      showBase60: false
     });
     render();
   }
@@ -65,7 +87,7 @@
     var unlocked = state.done ? 6 : Math.min(6, 3 + state.guesses.length);
 
     document.getElementById('roundTitle').textContent = state.done
-      ? ('案件揭晓：' + t.sn + ' (' + t.c + ') · 近 250 交易日日 K 蜡烛图')
+      ? ('案件揭晓：' + t.sn + ' (' + t.c + ') · 近 250 交易日日 K 蜡烛图与实时指标诊断')
       : ('财务破案：已解锁 ' + unlocked + ' / 6 条线索 · 剩余 ' + (MAX_TRIES - state.guesses.length) + ' 次机会');
 
     var allClues = [
@@ -91,11 +113,10 @@
       var st = state.dailyStocks[t.c];
       if (state.done && st && st.c.length >= 60) {
         var n = Math.min(250, st.c.length), s0 = st.c.length - n;
-        var dts = [], ohlc = [], closes = [], amts = [];
+        var dts = [], ohlc = [], amts = [];
         for (var j = s0; j < st.c.length; j++) {
           dts.push(st.d[j].slice(2));
           ohlc.push([st.o[j], st.c[j], st.l[j], st.h[j]]);
-          closes.push(st.c[j]);
           amts.push(Math.round(st.c[j] * (st.v[j] || 0)));
         }
         ch.setOption(WBCoach.buildCandleOption({

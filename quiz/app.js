@@ -2,7 +2,7 @@
   'use strict';
 
   var WIN = 120, FWD = 60;
-  var state = { items: [], stocks: {}, rvMap: {}, mkt: 'ALL', round: null, revealed: false, hist: [], ind: { ma: true, boll: true, amt: true, macd: true } };
+  var state = { items: [], stocks: {}, mkt: 'ALL', round: null, revealed: false, hist: [], ind: { ma: true, boll: true, amt: true, macd: true, rsi: false } };
 
   function upDown() {
     var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
@@ -12,7 +12,9 @@
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    WBCoach.registerChart(ch);
+    return ch;
   }
   function fmtSgn(v) { return (v >= 0 ? '+' : '') + v.toFixed(1) + '%'; }
 
@@ -35,51 +37,45 @@
       var h = +(st.h[k] / base * 100).toFixed(2);
       ohlcAll.push([o, c, l, h]);
       closeAll.push(c);
-      volAll.push(st.v[k]);
+      volAll.push(st.v[k] || 0);
       amtAll.push(Math.round(st.c[k] * (st.v[k] || 0)));
       dtAll.push(st.d[k]);
     }
     var preC = closeAll.slice(0, WIN);
     var pT0 = closeAll[WIN - 1], pEnd = closeAll[WIN + FWD - 1];
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
-    var r6m = (pT0 / closeAll[0] - 1) * 100;
-    var dd = (pT0 / peak - 1) * 100;
-    var rsi14 = WBCoach.rsi(preC, 14);
-    var vr = WBCoach.volRatio(volAll, WIN - 1);
-    var rv = state.rvMap[it.c] || {};
-    var ma5 = WBCoach.sma(closeAll, 5);
-    var ma20 = WBCoach.sma(closeAll, 20);
-    var ma60 = WBCoach.sma(closeAll, 60);
-    var bb = WBCoach.bollinger(closeAll, 20, 2);
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + FWD - 1);
 
     state.round = {
       it: it, dt0: dtAll[0], dtT0: dtAll[WIN - 1], dtEnd: dtAll[WIN + FWD - 1],
       dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll, amtAll: amtAll,
-      ma5: ma5, ma20: ma20, ma60: ma60, bb: bb,
-      r6m: r6m, dd: dd, rsi14: rsi14, vr: vr, pe: rv.pe_ntm || rv.pe_ttm || null,
+      setup: setup,
+      r6m: (pT0 / closeAll[0] - 1) * 100,
+      dd: (pT0 / peak - 1) * 100,
       resLvl: +peak.toFixed(2), supLvl: +trough.toFixed(2),
       fwd3m: (pEnd / pT0 - 1) * 100
     };
     state.revealed = false;
+    WBCoach.refreshHintDrawer('indBar', setup);
     renderRound();
   }
 
   function renderRound() {
     var r = state.round;
     if (!r) return;
-    var ud = upDown();
+    var ud = upDown(), stp = r.setup;
     var nIdx = state.hist.length + (state.revealed ? 0 : 1);
     document.getElementById('roundTitle').textContent = state.revealed
       ? ('第 ' + nIdx + ' 题揭晓：' + r.it.n + ' (' + r.it.c + ') · ' + r.dt0 + ' ~ ' + r.dtEnd + '（日 K 蜡烛图）')
-      : ('第 ' + nIdx + ' 题 · 匿名 120 交易日（~6M）真实日 K 蜡烛图，判断未来 60 交易日（3M）方向');
+      : ('第 ' + nIdx + ' 题 · 匿名 120 交易日（~6M）纯 PIT 日 K 蜡烛图，判断未来 60 交易日（3M）方向');
 
     var clues = [
-      { l: '所属市场', v: r.it.m, s: '代码与日期已隐藏' },
-      { l: '所属行业', v: r.it.s || '综合', s: '行业属性线索' },
-      { l: '前期 120D 涨跌', v: fmtSgn(r.r6m), s: r.r6m > 15 ? '多头趋势行情' : (r.r6m < -15 ? '空头下跌通道' : '箱体震荡整理'), col: r.r6m >= 0 ? ud.up : ud.dn },
-      { l: '距 120D 高点回撤', v: r.dd.toFixed(1) + '%', s: '相对前期阻力距离' },
-      { l: '14D RSI / 5D量比', v: (r.rsi14 !== null ? r.rsi14.toFixed(1) : '—') + ' / ' + (r.vr !== null ? r.vr.toFixed(2) + 'x' : '—'), s: r.rsi14 > 70 ? '短线超买区' : (r.rsi14 < 30 ? '短线超卖区' : '中性动量与量能') },
-      { l: '参考 P/E 估值', v: r.pe ? r.pe.toFixed(1) + 'x' : '—', s: '日度复权蜡烛图 + 成交量' }
+      { l: '市场 / 行业', v: r.it.m + ' · ' + (r.it.s || '综合'), s: '代码与日期已隐藏（零未来泄露）' },
+      { l: '前 120D 涨跌 / 回撤', v: fmtSgn(r.r6m), s: '距 120D 高点 ' + r.dd.toFixed(1) + '%', col: r.r6m >= 0 ? ud.up : ud.dn },
+      { l: '均线结构 / MA20乖离', v: stp.trendLabel, s: 'MA20乖离 ' + (stp.bias20 !== null ? fmtSgn(stp.bias20) : '—') },
+      { l: 'BOLL %B / 带宽分位', v: (stp.pctB !== null ? stp.pctB.toFixed(2) : '—') + (stp.bwPct !== null ? (' / ' + stp.bwPct + '%') : ''), s: stp.bollLabel },
+      { l: 'Wilder RSI(14) / MACD', v: (stp.rsi0 !== null ? stp.rsi0.toFixed(1) : '—'), s: stp.macdCross + (stp.macdDiv.indexOf('疑似') >= 0 ? ' · ' + stp.macdDiv : '') },
+      { l: '5D量比 / 14D ATR%', v: (stp.vr !== null ? stp.vr.toFixed(2) + 'x' : '—') + ' / ' + (stp.atrPct !== null ? stp.atrPct + '%' : '—'), s: stp.volLabel + ' · ' + stp.candlePat }
     ];
     document.getElementById('clueGrid').innerHTML = clues.map(function (c) {
       return '<div class="clue"><div class="kl">' + c.l + '</div><div class="kv"' + (c.col ? ' style="color:' + c.col + '"' : '') + '>' + c.v + '</div><div class="ks">' + c.s + '</div></div>';
@@ -96,15 +92,22 @@
     var markLines = [
       { xAxis: WIN - 1, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '决策点 T0', color: '#3b82f6', fontSize: 10.5 } }
     ];
+    var markPoints = [];
     if (state.revealed) {
-      markLines.push({ yAxis: r.resLvl, lineStyle: { type: 'dotted', color: '#c8322b', width: 1.2 }, label: { formatter: '120D 阻力 ' + r.resLvl, color: '#c8322b', fontSize: 10 } });
-      markLines.push({ yAxis: r.supLvl, lineStyle: { type: 'dotted', color: '#12874a', width: 1.2 }, label: { formatter: '120D 支撑 ' + r.supLvl, color: '#12874a', fontSize: 10 } });
+      markLines.push({ yAxis: r.resLvl, lineStyle: { type: 'dotted', color: '#c8322b', width: 1.2 }, label: { formatter: '120D阻力 ' + r.resLvl, color: '#c8322b', fontSize: 9.5 } });
+      markLines.push({ yAxis: r.supLvl, lineStyle: { type: 'dotted', color: '#12874a', width: 1.2 }, label: { formatter: '120D支撑 ' + r.supLvl, color: '#12874a', fontSize: 9.5 } });
+      markLines.push({ yAxis: stp.stopLong, lineStyle: { type: 'dashed', color: '#d97706', width: 1.2 }, label: { formatter: '2×ATR止损 ' + stp.stopLong, color: '#d97706', fontSize: 9.5 } });
+      if (stp.fwd) {
+        markPoints.push({ name: 'MFE', coord: [stp.fwd.hiIdx, stp.fwd.hiVal], value: '高+' + stp.fwd.mfeLong + '%', itemStyle: { color: '#12874a' } });
+        markPoints.push({ name: 'MAE', coord: [stp.fwd.loIdx, stp.fwd.loVal], value: '低' + stp.fwd.maeLong + '%', itemStyle: { color: '#c8322b' } });
+      }
     }
 
     var ch = getChart('chartBlind');
     if (ch) {
       ch.setOption(WBCoach.buildCandleOption({
-        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind, markLines: markLines,
+        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind,
+        markLines: markLines, markPoints: markPoints,
         yName: 'D1=100', zoomStart: state.revealed ? 0 : 10
       }), true);
     }
@@ -118,35 +121,35 @@
 
   function submitChoice(dir) {
     if (state.revealed || !state.round) return;
-    var r = state.round;
+    var r = state.round, stp = r.setup;
     state.revealed = true;
     var pnl = dir === 1 ? r.fwd3m : (dir === -1 ? -r.fwd3m : 0);
     var dirTxt = dir === 1 ? '做多' : (dir === -1 ? '做空' : '观望');
     var win = dir === 0 ? (Math.abs(r.fwd3m) < 6) : (pnl > 0);
     var score = dir === 0 ? (Math.abs(r.fwd3m) < 6 ? 0.65 : 0.4) : (pnl > 8 ? 1 : (pnl > 0 ? 0.8 : (pnl > -8 ? 0.2 : 0)));
-    var eloRes = WBGame.recordResult({ gameId: 'quiz', win: win, score: score, pnl: pnl });
+    var po = WBCoach.diagnoseProcessOutcome(dir, stp, win);
+    var processGood = po.cls === 'po-good-good' || po.cls === 'po-good-bad';
+    var eloRes = WBGame.recordResult({
+      gameId: 'quiz', win: win, score: score, pnl: pnl,
+      skills: ['trend', 'momentum', 'vol_boll', 'volume'],
+      processGood: processGood
+    });
     state.hist.push({ c: r.it.c, n: r.it.n, dtT0: r.dtT0, dirTxt: dirTxt, fwd3m: r.fwd3m, pnl: pnl });
 
-    var t0C = r.closeAll[WIN - 1], ma20T0 = r.ma20[WIN - 1], ma60T0 = r.ma60[WIN - 1];
-    var above20 = ma20T0 !== null && t0C >= ma20T0;
-    var bullStack = ma20T0 !== null && ma60T0 !== null && ma20T0 >= ma60T0;
+    var logicList = [];
+    logicList.push('<b>均线与乖离解剖</b>：T0 呈「' + stp.trendLabel + '」，MA20 乖离率 ' + (stp.bias20 !== null ? fmtSgn(stp.bias20) : '—') + '（' + (stp.bias20 > 9 ? '乖离过大，直接追高容易先承受回踩' : (stp.bias20 < -9 ? '负乖离偏深，存在向 MA20 回归动力' : '乖离处于健康可控区')) + '）。');
+    logicList.push('<b>布林带与 Wilder RSI(14)</b>：T0 %B=' + (stp.pctB !== null ? stp.pctB.toFixed(2) : '—') + '（' + stp.bollLabel + '），Wilder RSI=' + (stp.rsi0 !== null ? stp.rsi0 : '—') + '，MACD 为「' + stp.macdCross + '」' + (stp.macdDiv.indexOf('疑似') >= 0 ? '，且触发 <b>' + stp.macdDiv + '</b>（注意背离仅作预警，须等跌破/站回 MA20 确认）' : '') + '。');
+    logicList.push('<b>量价微结构与 ATR 风控</b>：T0 5D/20D 量比 <b>' + (stp.vr !== null ? stp.vr + 'x' : '—') + '</b>（' + stp.volLabel + '），K 线形态为「' + stp.candlePat + '」。按 14D ATR=' + (stp.atrPct || '—') + '% 测算，多头合理止损位为 <b>' + stp.stopLong + '</b>（潜在盈亏比 R/R=' + (stp.rrLong !== null ? stp.rrLong + 'x' : '突破区') + '）。');
 
     WBCoach.renderCoach('coachBox', {
       win: win,
-      verdict: (win ? '✅ 判断精准！' : '❌ 方向偏离！') + ' ' + r.it.n + ' (' + r.it.c + ') 未来 60 交易日 ' + fmtSgn(r.fwd3m) + '（' + dirTxt + ' 盈亏 ' + fmtSgn(pnl) + '）',
+      userDir: dir,
+      setup: stp,
+      verdict: (win ? '✅ 方向吻合！' : '❌ 走势反向！') + ' ' + r.it.n + ' (' + r.it.c + ') 未来 60 交易日 ' + fmtSgn(r.fwd3m) + '（' + dirTxt + ' 盈亏 ' + fmtSgn(pnl) + '）',
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.it.c,
-      summary: '该标的为 ' + r.it.m + '「' + r.it.s + '」板块的 <b>' + r.it.n + '</b>，决策日 ' + r.dtT0 + ' 至 ' + r.dtEnd + ' 录得真实涨跌 <b>' + fmtSgn(r.fwd3m) + '</b>。',
-      logic: [
-        '<b>日线均线结构</b>：T0 收盘位于 MA20 生命线' + (above20 ? '上方' : '下方') + '，MA20 与 MA60 季线呈' + (bullStack ? '多头排列（顺势做多胜率高）' : '空头排列（反抽承压）') + '。',
-        '<b>量价与蜡烛形态</b>：决策点 5D/20D 均量比为 <b>' + (r.vr || '—') + 'x</b>，结合底部成交量柱检验关键阳线/阴线是否伴随真实资金放量。',
-        '<b>阻力与盈亏比</b>：前 120D 高点阻力 ' + r.resLvl + ' 与低点支撑 ' + r.supLvl + ' 决定了入场后的止损距离与目标空间。'
-      ],
-      indicators: [
-        '<b>日 K 蜡烛图 + 下方成交量柱</b>：支持鼠标滚轮放大细看跳空缺口、长下影锤子线与吞没形态。',
-        '<b>紫线 MA20 / 蓝虚线 MA60</b>：中短期趋势分水岭，均线多头发散往往对应主升浪。',
-        '<b>BOLL ±2σ + MACD + 14D RSI (' + (r.rsi14 || '—') + ')</b>：多指标共振过滤单一信号假突破。'
-      ],
-      empirical: (r.rsi14 !== null && r.rsi14 < 35) ? WBCoach.EMPIRICAL.boll_oversold : (bullStack ? WBCoach.EMPIRICAL.bull_ma_macd : WBCoach.EMPIRICAL.bear_ma_macd)
+      summary: '标的为 ' + r.it.m + '「' + r.it.s + '」板块 <b>' + r.it.n + '</b>，决策日 ' + r.dtT0 + ' → ' + r.dtEnd + '（60 交易日）真实涨跌 <b>' + fmtSgn(r.fwd3m) + '</b>。图表已叠加 120D 阻力/支撑、橙色 2×ATR 止损参考线与后续高低极值点。',
+      logic: logicList,
+      empirical: WBCoach.EMPIRICAL[stp.empKey]
     });
 
     renderRound();
@@ -165,11 +168,18 @@
       { l: '本项 ELO 贡献', v: (g.eloDelta >= 0 ? '+' : '') + g.eloDelta, s: '全站连胜 ' + acc.streak + ' 场', col: g.eloDelta >= 0 ? ud.up : ud.dn },
       { l: '全站综合胜率', v: acc.rounds ? (acc.wins / acc.rounds * 100).toFixed(1) + '%' : '—', s: acc.wins + ' 胜 / ' + acc.rounds + ' 局' },
       { l: '历史最高 ELO', v: String(acc.peakElo), s: '最佳连胜 ' + acc.bestStreak },
-      { l: '日 K 题库规模', v: state.items.length + ' 股', s: '5Y 真实日频 OHLCV' }
+      { l: '纯 PIT 日 K 题库', v: state.items.length + ' 股', s: '5Y 真实日频 OHLCV' }
     ];
     document.getElementById('statKpis').innerHTML = kpis.map(function (c) {
       return '<div class="kpi"><div class="kl">' + c.l + '</div><div class="kv"' + (c.col ? ' style="color:' + c.col + '"' : '') + '>' + c.v + '</div><div class="ks">' + c.s + '</div></div>';
     }).join('');
+
+    var sd = document.getElementById('styleDiag');
+    if (sd && state.hist.length >= 3) {
+      var lCnt = state.hist.filter(function (x) { return x.dirTxt === '做多'; }).length;
+      var sCnt = state.hist.filter(function (x) { return x.dirTxt === '做空'; }).length;
+      sd.textContent = '近 ' + state.hist.length + ' 题偏好：做多 ' + lCnt + ' · 做空 ' + sCnt + ' · 观望 ' + (state.hist.length - lCnt - sCnt);
+    }
 
     var chE = getChart('chartEq');
     if (chE) {
@@ -220,15 +230,13 @@
 
   function init() {
     bindEvents();
-    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound);
-    Promise.all([
-      WBGame.fetchAllDaily(),
-      WBGame.fetchToolsJSON('rv/data/rv_snapshot.json').catch(function () { return { items: [] }; })
-    ]).then(function (res) {
-      state.items = res[0].index.items || [];
-      state.stocks = res[0].stocks || {};
-      (res[1].items || []).forEach(function (x) { state.rvMap[x.c] = x; });
-      document.getElementById('asof').textContent = '5Y 日 K 蜡烛图库 · ' + state.items.length + ' 股 (截至 ' + res[0].index.asof_date + ')';
+    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound, {
+      getSetup: function () { return state.round ? state.round.setup : null; }
+    });
+    WBGame.fetchAllDaily().then(function (res) {
+      state.items = res.index.items || [];
+      state.stocks = res.stocks || {};
+      document.getElementById('asof').textContent = '5Y 日 K 蜡烛图库 · ' + state.items.length + ' 股 (截至 ' + res.index.asof_date + ')';
       renderStats();
       pickRound();
     }).catch(function (err) {

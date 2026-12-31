@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>60 秒穿越牛熊 (60s Sprint) · WorkBuddy Game</title>
 <link rel="stylesheet" href="../common.css">
 <link rel="stylesheet" href="../shared/unified-ui.css">
@@ -34,9 +33,9 @@
     <div class="ctrl-top">
       <span class="ctrl-lbl">播放速度</span>
       <div class="pill-bar" id="spdBar">
-        <button class="pill" data-ms="1500" type="button">慢速 (1.5s/周)</button>
-        <button class="pill on" data-ms="1000" type="button">标准 (1s/周)</button>
-        <button class="pill" data-ms="500" type="button">极速 (0.5s/周)</button>
+        <button class="pill" data-ms="900" type="button">慢速 (0.9s/日)</button>
+        <button class="pill on" data-ms="600" type="button">标准 (0.6s/日)</button>
+        <button class="pill" data-ms="300" type="button">极速 (0.3s/日)</button>
       </div>
       <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
         <label style="font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px">
@@ -52,8 +51,8 @@
 
   <div class="sec-card">
     <div class="sec-hd">
-      <h2 id="roundTitle">准备就绪：100 万本金，52 周极速穿越真实牛熊行情</h2>
-      <span class="sec-sub" id="roundSub">实时观察 K 线与 MA10/MA20，结束后对比「你的净值 vs 躺平买入持有 vs 均线量化信号」</span>
+      <h2 id="roundTitle">准备就绪：100 万本金，100 交易日极速穿越真实日 K 行情</h2>
+      <span class="sec-sub" id="roundSub">实时观察日 K 与 MA5/20/60、BOLL、MACD/RSI，结束后对比「你的净值 vs 躺平 vs MA5&gt;MA20」并量化回撤与磨损</span>
     </div>
     <div class="ind-bar" id="indBar"></div>
     <div id="chartSprint" class="chart-main"></div>

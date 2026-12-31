@@ -7,6 +7,12 @@
     quality: '高质量 ROE', low_vol: '低波动防御', value: '低估值价值',
     short_int: '低空头拥挤', dividends: '高股息红利', surprise: '业绩超预期'
   };
+  var FAC_CLUSTER = {
+    growth: '进攻成长', momentum: '进攻成长', revisions: '基本面催化', surprise: '基本面催化',
+    quality: '质量现金流', fcf_yield: '质量现金流', multifactor: '均衡综合',
+    value: '价值防御', dividends: '价值防御', low_vol: '价值防御',
+    size: '弹性筹码', liquidity: '弹性筹码', short_int: '弹性筹码'
+  };
   var PRE = 13, FWD = 13;
   var state = { data: {}, mkt: 'US', round: null, picked: [], revealed: false };
 
@@ -18,7 +24,9 @@
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    WBCoach.registerChart(ch);
+    return ch;
   }
   function fmtSgn(v) { return (v >= 0 ? '+' : '') + v.toFixed(2) + '%'; }
 
@@ -45,6 +53,7 @@
       var fwdR = (q1[t0 + FWD] / q1[t0] - 1) * 100;
       return {
         k: k, name: FAC_NAMES[k] || k,
+        cluster: FAC_CLUSTER[k] || '均衡',
         preTot: preR, preAct: preR - ewPre,
         fwdTot: fwdR, fwdAct: fwdR - ewFwd,
         q1: q1
@@ -94,7 +103,6 @@
     var mapF = {};
     r.fList.forEach(function (f) { mapF[f.k] = f; });
 
-    // Compute weekly portfolio curve vs EW vs Best factor over +13W
     var myCurve = [100], ewCurve = [100], bestF = r.fList.slice().sort(function (a, b) { return b.fwdTot - a.fwdTot; })[0];
     var bestCurve = [100];
     for (var s = 1; s <= FWD; s++) {
@@ -111,10 +119,19 @@
     var alpha = myTot - r.ewFwd;
     var win = alpha > 0;
     var score = alpha > 3 ? 1 : (alpha > 0 ? 0.78 : (alpha > -2 ? 0.35 : 0.1));
-    var eloRes = WBGame.recordResult({ gameId: 'draft', win: win, score: score, pnl: alpha });
 
-    // Check if top pre-3M hot factor reversed!
-    var hotPre = r.fList[0];
+    var clusters = {};
+    state.picked.forEach(function (k) { clusters[FAC_CLUSTER[k] || '均衡'] = true; });
+    var nClus = Object.keys(clusters).length;
+    var diversified = state.picked.length >= 2 && nClus >= 2;
+
+    var eloRes = WBGame.recordResult({
+      gameId: 'draft', win: win, score: score, pnl: alpha,
+      skills: ['fund_evt', 'risk'],
+      processGood: win || diversified
+    });
+
+    var hotPre = r.fList[0], coldPre = r.fList[r.fList.length - 1];
     var reversed = hotPre.fwdAct < -1.5;
 
     document.getElementById('chartRes').style.display = 'block';
@@ -146,13 +163,15 @@
       tierName: eloRes.tier.name,
       summary: '真实窗口为 ' + r.mkt + ' 市场 ' + r.dtT0 + ' → ' + r.dtEnd + '。当季冠军风格为 <b>' + bestF.name + '（总收益 ' + fmtSgn(bestF.fwdTot) + '，超额 ' + fmtSgn(bestF.fwdAct) + '）</b>。',
       logic: [
-        '<b>拥挤度与风格均值回归</b>：前 3M 领涨冠军「' + hotPre.name + '」（前期超额 ' + fmtSgn(hotPre.preAct) + '）在下一季录得超额 <b>' + fmtSgn(hotPre.fwdAct) + '</b>，' + (reversed ? '发生了典型的高拥挤反转！' : '延续了强势风格动量。'),
-        '<b>哑铃型分散配置</b>：将 50/30/20 分配在低相关风格（如「高自由现金流 + 预期上修 + 低波动」）能大幅降低单季度风格剧烈切换的回撤风险。'
+        '<b>拥挤反转 vs 风格延续</b>：前 3M 冠军「' + hotPre.name + '」（前期超额 ' + fmtSgn(hotPre.preAct) + '）下一季录得超额 <b>' + fmtSgn(hotPre.fwdAct) + '</b>（' + (reversed ? '发生典型高拥挤反转！' : '延续了风格动量') + '）；前 3M 垫底「' + coldPre.name + '」（' + fmtSgn(coldPre.preAct) + '）下一季超额 <b>' + fmtSgn(coldPre.fwdAct) + '</b>。',
+        '<b>阵型分散度体检</b>：你的选秀覆盖了 <b>' + nClus + ' 个风格簇</b>（' + Object.keys(clusters).join(' + ') + '）——' + (diversified ? '跨风格哑铃搭配有效对冲了单一风格暴跌风险。' : '风格暴露较集中，一旦宏观利率/风险偏好切换极易大幅跑输基准。')
       ],
       indicators: [
-        '<b>橙色实线 vs 蓝色等权基准</b>：直观检验选秀阵型是否稳定贡献正向风格 Alpha。',
-        '<b>绿色点线（当季冠军因子）</b>：对照市场真实最强主线，积累不同宏观阶段的风格切换体感。'
-      ]
+        '<b>橙色实线 vs 蓝色等权基准</b>：直观检验组合是否贡献稳定正向风格 Alpha。',
+        '<b>绿色点线（当季冠军因子）</b>：对照市场真实最强主线，积累宏观周期与风格切换体感。'
+      ],
+      empirical: WBCoach.EMPIRICAL.draft_factor,
+      showBase60: false
     });
 
     renderPicker();
