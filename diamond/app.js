@@ -2,7 +2,7 @@
   'use strict';
 
   var RUN = 200;
-  var state = { items: [], stocks: {}, pool: [], round: null, step: 25, exited: false, exitStep: null, metrics: { bullHold: 60, bearCut: 60, shockCalm: 60, trendFollow: 60, rrCtrl: 60 } };
+  var state = { items: [], stocks: {}, pool: [], round: null, step: 25, exited: false, exitStep: null, metrics: { bullHold: 60, bearCut: 60, shockCalm: 60, trendFollow: 60, rrCtrl: 60 }, ind: { ma: true, boll: true, amt: true, macd: true } };
 
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
   function upDown() {
@@ -36,17 +36,17 @@
     if (!state.pool.length) return;
     var p = state.pool[Math.floor(Math.random() * state.pool.length)];
     var st = state.stocks[p.it.c], base = st.c[p.s];
-    var ohlc = [], closes = [], vols = [], dts = [];
+    var ohlc = [], closes = [], amts = [], dts = [];
     for (var j = 0; j < RUN; j++) {
       var k = p.s + j;
       ohlc.push([+(st.o[k] / base * 100).toFixed(2), +(st.c[k] / base * 100).toFixed(2), +(st.l[k] / base * 100).toFixed(2), +(st.h[k] / base * 100).toFixed(2)]);
       closes.push(+(st.c[k] / base * 100).toFixed(2));
-      vols.push(st.v[k]);
+      amts.push(Math.round(st.c[k] * (st.v[k] || 0)));
       dts.push(st.d[k]);
     }
     state.round = {
       it: p.it, kind: p.kind, tot: p.tot,
-      ohlc: ohlc, closes: closes, vols: vols, dts: dts,
+      ohlc: ohlc, closes: closes, amts: amts, dts: dts,
       ma20: WBCoach.sma(closes, 20), ma60: WBCoach.sma(closes, 60),
       dt0: dts[0], dtEnd: dts[RUN - 1]
     };
@@ -141,7 +141,7 @@
     var visLen = state.exited ? RUN : state.step + 1;
     var xL = r.dts.map(function (d, i) { return state.exited ? d.slice(2) : ('D' + (i + 1)); });
     var ohlcVis = r.ohlc.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null));
-    var volVis = r.vols.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null));
+    var amtVis = r.amts.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null));
     var markLines = [{ yAxis: 100, lineStyle: { type: 'dashed', color: '#d97706' }, label: { formatter: '买入成本 100', color: '#d97706', fontSize: 10 } }];
     if (state.exitStep !== null) {
       markLines.push({ xAxis: state.exitStep, lineStyle: { type: 'dashed', color: '#c8322b', width: 1.8 }, label: { formatter: '你的离场点', color: '#c8322b', fontSize: 10.5 } });
@@ -150,11 +150,7 @@
     var ch = getChart('chartDia');
     if (ch) {
       ch.setOption(WBCoach.buildCandleOption({
-        dates: xL, ohlc: ohlcVis, vols: volVis,
-        overlays: [
-          { name: 'MA20', data: r.ma20.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null)), color: '#6366f1', width: 1.6 },
-          { name: 'MA60 季线', data: r.ma60.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null)), color: '#0ea5e9', width: 1.6, type: 'dashed' }
-        ],
+        dates: xL, ohlc: ohlcVis, amts: amtVis, ind: state.ind,
         markLines: markLines, yName: '成本=100'
       }), true);
     }
@@ -185,6 +181,7 @@
     document.getElementById('btnNext').onclick = pickRound;
     window.addEventListener('desk-theme-change', render);
     window.addEventListener('desk-updown-change', render);
+    WBCoach.mountIndicatorBar('indBar', state.ind, render);
 
     WBGame.fetchAllDaily().then(function (res) {
       state.items = res.index.items || [];

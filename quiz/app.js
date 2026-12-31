@@ -2,7 +2,7 @@
   'use strict';
 
   var WIN = 120, FWD = 60;
-  var state = { items: [], stocks: {}, rvMap: {}, mkt: 'ALL', round: null, revealed: false, hist: [] };
+  var state = { items: [], stocks: {}, rvMap: {}, mkt: 'ALL', round: null, revealed: false, hist: [], ind: { ma: true, boll: true, amt: true, macd: true } };
 
   function upDown() {
     var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
@@ -26,7 +26,7 @@
     var st = state.stocks[it.c];
     var s = 60 + Math.floor(Math.random() * Math.max(1, st.c.length - WIN - FWD - 65));
     var base = st.c[s];
-    var ohlcAll = [], closeAll = [], volAll = [], dtAll = [];
+    var ohlcAll = [], closeAll = [], volAll = [], amtAll = [], dtAll = [];
     for (var j = 0; j < WIN + FWD; j++) {
       var k = s + j;
       var o = +(st.o[k] / base * 100).toFixed(2);
@@ -36,6 +36,7 @@
       ohlcAll.push([o, c, l, h]);
       closeAll.push(c);
       volAll.push(st.v[k]);
+      amtAll.push(Math.round(st.c[k] * (st.v[k] || 0)));
       dtAll.push(st.d[k]);
     }
     var preC = closeAll.slice(0, WIN);
@@ -53,7 +54,7 @@
 
     state.round = {
       it: it, dt0: dtAll[0], dtT0: dtAll[WIN - 1], dtEnd: dtAll[WIN + FWD - 1],
-      dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll,
+      dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll, amtAll: amtAll,
       ma5: ma5, ma20: ma20, ma60: ma60, bb: bb,
       r6m: r6m, dd: dd, rsi14: rsi14, vr: vr, pe: rv.pe_ntm || rv.pe_ttm || null,
       resLvl: +peak.toFixed(2), supLvl: +trough.toFixed(2),
@@ -90,19 +91,12 @@
       xLbls.push(state.revealed ? r.dtAll[i].slice(2) : (i < WIN ? ('D' + (i + 1)) : ('+' + (i - WIN + 1) + 'D')));
     }
     var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
-    var volVis = r.volAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
+    var amtVis = r.amtAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
 
-    var overlays = [
-      { name: 'MA5', data: r.ma5.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null)), color: '#f59e0b', width: 1.2 },
-      { name: 'MA20 生命线', data: r.ma20.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null)), color: '#6366f1', width: 1.6 }
-    ];
     var markLines = [
       { xAxis: WIN - 1, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '决策点 T0', color: '#3b82f6', fontSize: 10.5 } }
     ];
     if (state.revealed) {
-      overlays.push({ name: 'MA60 季线', data: r.ma60, color: '#0ea5e9', width: 1.8, type: 'dashed' });
-      overlays.push({ name: '布林上轨(+2σ)', data: r.bb.up, color: '#94a3b8', width: 1, type: 'dotted' });
-      overlays.push({ name: '布林下轨(-2σ)', data: r.bb.dn, color: '#94a3b8', width: 1, type: 'dotted' });
       markLines.push({ yAxis: r.resLvl, lineStyle: { type: 'dotted', color: '#c8322b', width: 1.2 }, label: { formatter: '120D 阻力 ' + r.resLvl, color: '#c8322b', fontSize: 10 } });
       markLines.push({ yAxis: r.supLvl, lineStyle: { type: 'dotted', color: '#12874a', width: 1.2 }, label: { formatter: '120D 支撑 ' + r.supLvl, color: '#12874a', fontSize: 10 } });
     }
@@ -110,8 +104,7 @@
     var ch = getChart('chartBlind');
     if (ch) {
       ch.setOption(WBCoach.buildCandleOption({
-        dates: xLbls, ohlc: ohlcVis, vols: volVis,
-        overlays: overlays, markLines: markLines,
+        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind, markLines: markLines,
         yName: 'D1=100', zoomStart: state.revealed ? 0 : 10
       }), true);
     }
@@ -226,6 +219,7 @@
 
   function init() {
     bindEvents();
+    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound);
     Promise.all([
       WBGame.fetchAllDaily(),
       WBGame.fetchToolsJSON('rv/data/rv_snapshot.json').catch(function () { return { items: [] }; })

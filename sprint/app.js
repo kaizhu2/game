@@ -5,7 +5,7 @@
   var state = {
     items: [], stocks: {},
     round: null, step: 0, timer: null, running: false, finished: false, speedMs: 600,
-    equity: 1000000, pos: 0, lev: 1, eqCurve: [], bhCurve: [], quantCurve: [], trades: []
+    equity: 1000000, pos: 0, lev: 1, eqCurve: [], bhCurve: [], quantCurve: [], trades: [], ind: { ma: true, boll: true, amt: true, macd: true }
   };
 
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
@@ -34,12 +34,12 @@
     var st = state.stocks[it.c];
     var s = 20 + Math.floor(Math.random() * Math.max(1, st.c.length - PRE - RUN - 25));
     var base = st.c[s + PRE];
-    var ohlc = [], closes = [], vols = [], dts = [];
+    var ohlc = [], closes = [], amts = [], dts = [];
     for (var j = 0; j < PRE + RUN; j++) {
       var k = s + j;
       ohlc.push([+(st.o[k] / base * 100).toFixed(2), +(st.c[k] / base * 100).toFixed(2), +(st.l[k] / base * 100).toFixed(2), +(st.h[k] / base * 100).toFixed(2)]);
       closes.push(+(st.c[k] / base * 100).toFixed(2));
-      vols.push(st.v[k]);
+      amts.push(Math.round(st.c[k] * (st.v[k] || 0)));
       dts.push(st.d[k]);
     }
     var ma5 = WBCoach.sma(closes, 5);
@@ -51,7 +51,7 @@
       qNav *= (1 + sig * (closes[idx] / closes[idx - 1] - 1));
       qCurve.push(+qNav.toFixed(2));
     }
-    state.round = { it: it, ohlc: ohlc, closes: closes, vols: vols, dts: dts, ma5: ma5, ma20: ma20, qCurve: qCurve, dt0: dts[PRE], dtEnd: dts[PRE + RUN - 1] };
+    state.round = { it: it, ohlc: ohlc, closes: closes, amts: amts, dts: dts, ma5: ma5, ma20: ma20, qCurve: qCurve, dt0: dts[PRE], dtEnd: dts[PRE + RUN - 1] };
     state.step = 0;
     state.finished = false;
     state.equity = 1000000;
@@ -153,11 +153,7 @@
       var xL = [];
       for (var w = 0; w < visLen; w++) xL.push(w < PRE ? ('预' + (w - PRE)) : ('D' + (w - PRE + 1)));
       ch.setOption(WBCoach.buildCandleOption({
-        dates: xL, ohlc: r.ohlc.slice(0, visLen), vols: r.vols.slice(0, visLen),
-        overlays: [
-          { name: 'MA5', data: r.ma5.slice(0, visLen), color: '#f59e0b', width: 1.3 },
-          { name: 'MA20', data: r.ma20.slice(0, visLen), color: '#6366f1', width: 1.6, type: 'dashed' }
-        ],
+        dates: xL, ohlc: r.ohlc.slice(0, visLen), amts: r.amts.slice(0, visLen), ind: state.ind,
         yName: '起点=100', zoomStart: Math.max(0, Math.round((visLen - 65) / visLen * 100))
       }), true);
     }
@@ -206,6 +202,7 @@
 
   function init() {
     bindEvents();
+    WBCoach.mountIndicatorBar('indBar', state.ind, render);
     WBGame.fetchAllDaily().then(function (res) {
       state.items = res.index.items || [];
       state.stocks = res.stocks || {};

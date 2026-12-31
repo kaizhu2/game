@@ -187,15 +187,17 @@
     var tier = getTier(acc.elo);
     var holder = document.getElementById('eloBadgeBtn');
     if (!holder) {
+      var hd = document.querySelector('header .hd');
       var toggles = document.getElementById('deskToggles');
-      if (!toggles) return;
+      if (!hd) return;
       holder = document.createElement('button');
       holder.id = 'eloBadgeBtn';
       holder.type = 'button';
       holder.className = 'elo-pill';
       holder.title = '查看个人投研账户与 ELO 段位';
       holder.onclick = openModal;
-      toggles.insertBefore(holder, toggles.firstChild);
+      if (toggles && toggles.parentNode === hd) hd.insertBefore(holder, toggles);
+      else hd.appendChild(holder);
     }
     holder.innerHTML = '<span class="tier-dot" style="background:' + tier.color + '"></span><span>' + tier.icon + ' ' + acc.nickname + ' · ' + tier.name + ' (' + acc.elo + ')</span>';
   }

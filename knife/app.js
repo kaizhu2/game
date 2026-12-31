@@ -2,7 +2,7 @@
   'use strict';
 
   var PRE = 180, FWD = 180;
-  var state = { items: [], stocks: {}, rvMap: {}, siMap: {}, mkt: 'ALL', pool: [], round: null, revealed: false, survive: 0, caught: 0, trapBait: 0 };
+  var state = { items: [], stocks: {}, rvMap: {}, siMap: {}, mkt: 'ALL', pool: [], round: null, revealed: false, survive: 0, caught: 0, trapBait: 0, ind: { ma: true, boll: true, amt: true, macd: true } };
 
   function upDown() {
     var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
@@ -38,11 +38,12 @@
     if (!cands.length) return;
     var pick = cands[Math.floor(Math.random() * cands.length)];
     var st = state.stocks[pick.it.c], t0 = pick.t0, pk = pick.peak;
-    var ohlcAll = [], closeAll = [], volAll = [], dtAll = [];
+    var ohlcAll = [], closeAll = [], volAll = [], amtAll = [], dtAll = [];
     for (var j = t0 - PRE; j <= t0 + FWD; j++) {
       ohlcAll.push([+(st.o[j] / pk * 100).toFixed(2), +(st.c[j] / pk * 100).toFixed(2), +(st.l[j] / pk * 100).toFixed(2), +(st.h[j] / pk * 100).toFixed(2)]);
       closeAll.push(+(st.c[j] / pk * 100).toFixed(2));
       volAll.push(st.v[j]);
+      amtAll.push(Math.round(st.c[j] * (st.v[j] || 0)));
       dtAll.push(st.d[j]);
     }
     var rv = state.rvMap[pick.it.c] || {};
@@ -51,7 +52,7 @@
     state.round = {
       it: pick.it, dd: pick.dd,
       dt0: dtAll[0], dtT0: dtAll[PRE], dtEnd: dtAll[PRE + FWD],
-      dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll,
+      dtAll: dtAll, ohlcAll: ohlcAll, closeAll: closeAll, volAll: volAll, amtAll: amtAll,
       ma20: WBCoach.sma(closeAll, 20), ma60: WBCoach.sma(closeAll, 60),
       rsi14: WBCoach.rsi(preC, 14), vr: WBCoach.volRatio(volAll, PRE),
       pe: rv.pe_ntm || rv.pe_ttm || null, pb: rv.pb, roe: rv.roe, fcf_y: rv.fcf_y, rev_g: rv.rev_g, si_pct: si.si_pct,
@@ -84,24 +85,19 @@
     var visN = state.revealed ? PRE + FWD + 1 : PRE + 1;
     var xLbls = r.dtAll.map(function (d, i) { return state.revealed ? d.slice(2) : (i <= PRE ? ('D' + (i + 1)) : ('+' + (i - PRE) + 'D')); });
     var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
-    var volVis = r.volAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
-    var overlays = [
-      { name: 'MA20 反转线', data: r.ma20.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null)), color: '#6366f1', width: 1.6 }
-    ];
+    var amtVis = r.amtAll.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
     var markLines = [
       { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '接飞刀点 T0', color: '#3b82f6', fontSize: 10.5 } },
       { yAxis: 100, lineStyle: { type: 'dotted', color: '#94a3b8' }, label: { formatter: '前高 100', fontSize: 10 } }
     ];
     if (state.revealed) {
-      overlays.push({ name: 'MA60 季线', data: r.ma60, color: '#0ea5e9', width: 1.8, type: 'dashed' });
       markLines.push({ yAxis: r.t0Norm, lineStyle: { type: 'dotted', color: '#d97706', width: 1.4 }, label: { formatter: '抄底成本 ' + r.t0Norm, color: '#d97706', fontSize: 10 } });
     }
 
     var ch = getChart('chartKnife');
     if (ch) {
       ch.setOption(WBCoach.buildCandleOption({
-        dates: xLbls, ohlc: ohlcVis, vols: volVis,
-        overlays: overlays, markLines: markLines,
+        dates: xLbls, ohlc: ohlcVis, amts: amtVis, ind: state.ind, markLines: markLines,
         yName: '前高=100', zoomStart: state.revealed ? 0 : 15
       }), true);
     }
@@ -182,6 +178,7 @@
 
   function init() {
     bindEvents();
+    WBCoach.mountIndicatorBar('indBar', state.ind, renderRound);
     Promise.all([
       WBGame.fetchAllDaily(),
       WBGame.fetchToolsJSON('rv/data/rv_snapshot.json').catch(function () { return { items: [] }; }),

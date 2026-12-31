@@ -2,7 +2,7 @@
   'use strict';
 
   var MAX_TRIES = 6;
-  var state = { pool: [], byCode: {}, dailyStocks: {}, target: null, guesses: [], done: false };
+  var state = { pool: [], byCode: {}, dailyStocks: {}, target: null, guesses: [], done: false, ind: { ma: true, boll: true, amt: true, macd: true } };
 
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
   function getChart(id) {
@@ -91,19 +91,15 @@
       var st = state.dailyStocks[t.c];
       if (state.done && st && st.c.length >= 60) {
         var n = Math.min(250, st.c.length), s0 = st.c.length - n;
-        var dts = [], ohlc = [], closes = [], vols = [];
+        var dts = [], ohlc = [], closes = [], amts = [];
         for (var j = s0; j < st.c.length; j++) {
           dts.push(st.d[j].slice(2));
           ohlc.push([st.o[j], st.c[j], st.l[j], st.h[j]]);
           closes.push(st.c[j]);
-          vols.push(st.v[j]);
+          amts.push(Math.round(st.c[j] * (st.v[j] || 0)));
         }
         ch.setOption(WBCoach.buildCandleOption({
-          dates: dts, ohlc: ohlc, vols: vols,
-          overlays: [
-            { name: 'MA20', data: WBCoach.sma(closes, 20), color: '#6366f1', width: 1.5 },
-            { name: 'MA60 季线', data: WBCoach.sma(closes, 60), color: '#0ea5e9', width: 1.8, type: 'dashed' }
-          ],
+          dates: dts, ohlc: ohlc, amts: amts, ind: state.ind,
           yName: '复权价', zoomStart: 20
         }), true);
       } else {
@@ -162,6 +158,7 @@
 
   function init() {
     bindEvents();
+    WBCoach.mountIndicatorBar('indBar', state.ind, render);
     Promise.all([
       WBGame.fetchAllDaily(),
       WBGame.fetchToolsJSON('rv/data/rv_snapshot.json')

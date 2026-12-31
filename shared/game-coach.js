@@ -12,6 +12,30 @@
     });
   }
 
+  function ema(arr, n) {
+    var k = 2 / (n + 1), out = [], prev = null;
+    for (var i = 0; i < arr.length; i++) {
+      var v = arr[i];
+      if (v === null || v === undefined || !isFinite(v)) { out.push(null); continue; }
+      prev = (prev === null) ? v : (v * k + prev * (1 - k));
+      out.push(+prev.toFixed(4));
+    }
+    return out;
+  }
+
+  function macd(arr, fast, slow, sig) {
+    fast = fast || 12; slow = slow || 26; sig = sig || 9;
+    var eF = ema(arr, fast), eS = ema(arr, slow);
+    var dif = arr.map(function (_, i) {
+      return (eF[i] !== null && eS[i] !== null) ? +(eF[i] - eS[i]).toFixed(3) : null;
+    });
+    var dea = ema(dif, sig);
+    var hist = dif.map(function (v, i) {
+      return (v !== null && dea[i] !== null) ? +((v - dea[i]) * 2).toFixed(3) : null;
+    });
+    return { dif: dif, dea: dea, hist: hist };
+  }
+
   function bollinger(arr, n, mult) {
     n = n || 20;
     mult = mult || 2;
@@ -54,8 +78,39 @@
     return m20 > 0 ? +((s5 / 5) / m20).toFixed(2) : null;
   }
 
-  // Build institutional 2-panel Daily Candlestick + Volume + Auxiliary Indicators ECharts option
-  // ECharts candlestick data order: [open, close, low, high]
+  function fmtAmt(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + '亿';
+    if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+    if (v >= 1e4) return (v / 1e4).toFixed(1) + '万';
+    return Math.round(v).toLocaleString();
+  }
+
+  // Interactive indicator toggle bar (MA / BOLL / 成交额 / MACD)
+  function mountIndicatorBar(containerId, prefs, onChange) {
+    var el = document.getElementById(containerId);
+    if (!el) return;
+    var items = [
+      { k: 'ma', label: 'MA 均线 (5/20/60)' },
+      { k: 'boll', label: 'BOLL 布林带 (20,2σ)' },
+      { k: 'amt', label: '成交额' },
+      { k: 'macd', label: 'MACD (12,26,9)' }
+    ];
+    el.innerHTML = '<span class="ctrl-lbl" style="margin-right:4px">同期技术指标</span>' + items.map(function (it) {
+      return '<button type="button" class="pill sm' + (prefs[it.k] ? ' on' : '') + '" data-ind="' + it.k + '">' + it.label + '</button>';
+    }).join('');
+    el.querySelectorAll('button[data-ind]').forEach(function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-ind');
+        prefs[k] = !prefs[k];
+        b.classList.toggle('on', !!prefs[k]);
+        if (onChange) onChange(prefs);
+      };
+    });
+  }
+
+  // Pro 3-panel Daily Candlestick + Turnover (成交额) + MACD ECharts option
+  // Strictly replaces any null/invalid candle with ['-', '-', '-', '-'] so ECharts 5.5 never crashes!
   function buildCandleOption(cfg) {
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     var mode = (window.WB && WB.updownMode) ? WB.updownMode() : (localStorage.getItem('desk_updown') || 'hk');
@@ -64,54 +119,105 @@
     var ink = dark ? '#cbd5e1' : '#334155';
     var split = dark ? 'rgba(148,163,184,0.16)' : '#eef2f7';
 
+    var prefs = cfg.ind || { ma: true, boll: true, amt: true, macd: true };
     var dates = cfg.dates || [];
-    var ohlc = cfg.ohlc || []; // array of [o, c, l, h] or null
-    var vols = cfg.vols || [];
-    var volData = vols.map(function (v, i) {
-      var bar = ohlc[i];
-      if (!bar || v === null || v === undefined) return { value: null };
-      var isUp = bar[1] >= bar[0];
-      return { value: v, itemStyle: { color: isUp ? up : dn, opacity: 0.55 } };
+    var rawOhlc = cfg.ohlc || [];
+    var safeOhlc = rawOhlc.map(function (b) {
+      return (Array.isArray(b) && b.length === 4 && isFinite(b[0]) && isFinite(b[1]) && isFinite(b[2]) && isFinite(b[3]))
+        ? b
+        : ['-', '-', '-', '-'];
     });
+    var closes = safeOhlc.map(function (b) { return b[1] === '-' ? null : b[1]; });
+    var amts = cfg.amts || cfg.vols || [];
 
-    var series = [
-      {
-        name: cfg.candleName || '日 K 线',
-        type: 'candlestick',
-        data: ohlc,
-        xAxisIndex: 0,
-        yAxisIndex: 0,
-        itemStyle: { color: up, color0: dn, borderColor: up, borderColor0: dn },
-        markLine: cfg.markLines && cfg.markLines.length ? { silent: true, symbol: 'none', data: cfg.markLines } : undefined,
-        markPoint: cfg.markPoints && cfg.markPoints.length ? { symbolSize: 34, label: { fontSize: 10 }, data: cfg.markPoints } : undefined
-      },
-      {
-        name: '成交量',
-        type: 'bar',
-        data: volData,
-        xAxisIndex: 1,
-        yAxisIndex: 1,
-        barMaxWidth: 8
-      }
-    ];
+    var showAmt = !!prefs.amt;
+    var showMacd = !!prefs.macd;
+    var grids = [], xAxes = [], yAxes = [], xIdxAll = [0];
 
+    if (showAmt && showMacd) {
+      grids = [
+        { left: 54, right: 20, top: 34, height: '48%' },
+        { left: 54, right: 20, top: '60%', height: '13%' },
+        { left: 54, right: 20, top: '76%', height: '15%' }
+      ];
+      xIdxAll = [0, 1, 2];
+    } else if (showAmt || showMacd) {
+      grids = [
+        { left: 54, right: 20, top: 34, height: '60%' },
+        { left: 54, right: 20, top: '72%', height: '18%' }
+      ];
+      xIdxAll = [0, 1];
+    } else {
+      grids = [{ left: 54, right: 20, top: 34, height: '78%' }];
+      xIdxAll = [0];
+    }
+
+    var nG = grids.length;
+    for (var gi = 0; gi < nG; gi++) {
+      xAxes.push({
+        type: 'category', data: dates, gridIndex: gi, boundaryGap: true,
+        axisLine: { lineStyle: { color: split } },
+        axisLabel: gi === nG - 1 ? { color: ink, fontSize: 10 } : { show: false }
+      });
+    }
+    yAxes.push({ type: 'value', scale: true, gridIndex: 0, name: cfg.yName || '归一价', axisLabel: { color: ink, fontSize: 10.5 }, splitLine: { lineStyle: { color: split } } });
+
+    var series = [{
+      name: cfg.candleName || '日 K 线',
+      type: 'candlestick',
+      data: safeOhlc,
+      xAxisIndex: 0,
+      yAxisIndex: 0,
+      itemStyle: { color: up, color0: dn, borderColor: up, borderColor0: dn },
+      markLine: cfg.markLines && cfg.markLines.length ? { silent: true, symbol: 'none', data: cfg.markLines } : undefined,
+      markPoint: cfg.markPoints && cfg.markPoints.length ? { symbolSize: 34, label: { fontSize: 10 }, data: cfg.markPoints } : undefined
+    }];
+
+    // Main-panel overlays: MA + BOLL + custom overlays
+    if (prefs.ma) {
+      series.push({ name: 'MA5', type: 'line', data: sma(closes, 5), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.2, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
+      series.push({ name: 'MA20', type: 'line', data: sma(closes, 20), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.6, color: '#6366f1' }, itemStyle: { color: '#6366f1' } });
+      series.push({ name: 'MA60', type: 'line', data: sma(closes, 60), xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.6, type: 'dashed', color: '#0ea5e9' }, itemStyle: { color: '#0ea5e9' } });
+    }
+    if (prefs.boll) {
+      var bb = bollinger(closes, 20, 2);
+      series.push({ name: 'BOLL上轨', type: 'line', data: bb.up, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.1, type: 'dotted', color: '#e11d48' }, itemStyle: { color: '#e11d48' } });
+      series.push({ name: 'BOLL下轨', type: 'line', data: bb.dn, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.1, type: 'dotted', color: '#10b981' }, itemStyle: { color: '#10b981' } });
+    }
     (cfg.overlays || []).forEach(function (ov) {
       series.push({
-        name: ov.name,
-        type: 'line',
-        data: ov.data,
-        xAxisIndex: 0,
-        yAxisIndex: 0,
-        showSymbol: false,
-        smooth: 0.08,
-        lineStyle: { width: ov.width || 1.5, type: ov.type || 'solid', color: ov.color },
-        itemStyle: { color: ov.color }
+        name: ov.name, type: 'line', data: ov.data, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false,
+        lineStyle: { width: ov.width || 1.5, type: ov.type || 'solid', color: ov.color }, itemStyle: { color: ov.color }
       });
     });
 
+    var curG = 1;
+    if (showAmt) {
+      yAxes.push({ type: 'value', scale: true, gridIndex: curG, splitNumber: 2, name: '成交额', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { show: false }, splitLine: { show: false } });
+      series.push({
+        name: '成交额', type: 'bar', xAxisIndex: curG, yAxisIndex: curG, barMaxWidth: 7,
+        data: amts.map(function (v, i) {
+          var b = safeOhlc[i];
+          if (b[0] === '-' || v === null || v === undefined || !isFinite(v)) return null;
+          return { value: v, itemStyle: { color: b[1] >= b[0] ? up : dn, opacity: 0.55 } };
+        })
+      });
+      curG++;
+    }
+    if (showMacd) {
+      var m = macd(closes, 12, 26, 9);
+      yAxes.push({ type: 'value', scale: true, gridIndex: curG, splitNumber: 2, name: 'MACD', nameTextStyle: { fontSize: 9.5, color: ink }, axisLabel: { color: ink, fontSize: 9 }, splitLine: { lineStyle: { color: split } } });
+      series.push({
+        name: 'MACD柱', type: 'bar', xAxisIndex: curG, yAxisIndex: curG, barMaxWidth: 6,
+        data: m.hist.map(function (v) { return v === null ? null : { value: v, itemStyle: { color: v >= 0 ? up : dn, opacity: 0.7 } }; })
+      });
+      series.push({ name: 'DIF', type: 'line', data: m.dif, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false, lineStyle: { width: 1.3, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } });
+      series.push({ name: 'DEA', type: 'line', data: m.dea, xAxisIndex: curG, yAxisIndex: curG, showSymbol: false, lineStyle: { width: 1.3, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } });
+    }
+
     return {
       backgroundColor: 'transparent',
-      legend: { top: 0, type: 'scroll', textStyle: { color: ink, fontSize: 11 } },
+      legend: { top: 0, type: 'scroll', textStyle: { color: ink, fontSize: 10.5 } },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'cross' },
@@ -119,38 +225,31 @@
           if (!ps || !ps.length) return '';
           var idx = ps[0].dataIndex;
           var dt = dates[idx] || '';
-          var b = ohlc[idx];
-          if (!b) return '<b>' + dt + '</b>';
+          var b = safeOhlc[idx];
+          if (!b || b[0] === '-') return '<b>' + dt + '</b>（待揭晓）';
           var chg = b[0] > 0 ? ((b[1] / b[0] - 1) * 100) : 0;
           var lines = ['<b>' + dt + '</b>',
             '开 ' + b[0].toFixed(2) + ' · 高 ' + b[3].toFixed(2) + ' · 低 ' + b[2].toFixed(2) + ' · 收 <b>' + b[1].toFixed(2) + '</b> (' + (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%)'];
-          if (vols[idx] !== null && vols[idx] !== undefined) {
-            lines.push('成交量: ' + Number(vols[idx]).toLocaleString());
+          if (showAmt && amts[idx] !== null && amts[idx] !== undefined && isFinite(amts[idx])) {
+            lines.push('成交额: <b>' + fmtAmt(amts[idx]) + '</b>');
           }
           ps.forEach(function (p) {
-            if (p.seriesType === 'line' && p.value !== null && p.value !== undefined) {
-              lines.push(p.seriesName + ': ' + Number(p.value).toFixed(2));
+            if (!p || p.value === null || p.value === undefined) return;
+            var val = typeof p.value === 'object' ? p.value.value : p.value;
+            if ((p.seriesType === 'line' || p.seriesName === 'MACD柱') && isFinite(val)) {
+              lines.push(p.seriesName + ': ' + Number(val).toFixed(2));
             }
           });
           return lines.join('<br/>');
         }
       },
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
-      grid: [
-        { left: 52, right: 20, top: 36, height: '58%' },
-        { left: 52, right: 20, top: '74%', height: '16%' }
-      ],
-      xAxis: [
-        { type: 'category', data: dates, gridIndex: 0, boundaryGap: true, axisLine: { lineStyle: { color: split } }, axisLabel: { show: false } },
-        { type: 'category', data: dates, gridIndex: 1, boundaryGap: true, axisLine: { lineStyle: { color: split } }, axisLabel: { color: ink, fontSize: 10 } }
-      ],
-      yAxis: [
-        { type: 'value', scale: true, gridIndex: 0, name: cfg.yName || '归一价', axisLabel: { color: ink, fontSize: 10.5 }, splitLine: { lineStyle: { color: split } } },
-        { type: 'value', scale: true, gridIndex: 1, splitNumber: 2, axisLabel: { show: false }, splitLine: { show: false } }
-      ],
+      grid: grids,
+      xAxis: xAxes,
+      yAxis: yAxes,
       dataZoom: [
-        { type: 'inside', xAxisIndex: [0, 1], start: cfg.zoomStart || 0, end: 100 },
-        { type: 'slider', xAxisIndex: [0, 1], height: 14, bottom: 2, start: cfg.zoomStart || 0, end: 100, borderColor: split, textStyle: { color: ink, fontSize: 9 } }
+        { type: 'inside', xAxisIndex: xIdxAll, start: cfg.zoomStart || 0, end: 100 },
+        { type: 'slider', xAxisIndex: xIdxAll, height: 14, bottom: 2, start: cfg.zoomStart || 0, end: 100, borderColor: split, textStyle: { color: ink, fontSize: 9 } }
       ],
       series: series
     };
@@ -188,9 +287,13 @@
 
   window.WBCoach = {
     sma: sma,
+    ema: ema,
+    macd: macd,
     bollinger: bollinger,
     rsi: rsi,
     volRatio: volRatio,
+    fmtAmt: fmtAmt,
+    mountIndicatorBar: mountIndicatorBar,
     buildCandleOption: buildCandleOption,
     renderCoach: renderCoach
   };
