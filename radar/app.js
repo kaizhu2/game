@@ -624,8 +624,6 @@
       targetLong: +(px + 3 * atrV).toFixed(3),
       stopShort: +(px + 2 * atrV).toFixed(3),
       rawProb: rawProb, calProb: calProb, expRet: calRet,
-      ofi5m: ofi5m, macd5m: macd5m,
-      mtfKey: (ctx.dMaAlign > 0 || dRsi >= 52) ? (calProbC >= 49.0 ? 'bull_bull' : 'bull_bear') : (calProbC >= 49.0 ? 'bear_bull' : 'bear_bear'),
       tier: tier, contribs: contribs, hitCombos: hitCombos,
       // Export D-1 daily context for Intraday Fusion Model!
       ctxForIntraday: {
@@ -795,6 +793,8 @@
       series: { vwap: vwap, up1: up1, dn1: dn1, up2: up2, dn2: dn2, e9: e9, e21: e21, rsi5: rsi5 },
       rawProbC: rawProbC, calProbC: calProbC, calExpC: calExpC,
       calProb60: calProb60, exp60: exp60,
+      ofi5m: ofi5m, macd5m: macd5m,
+      mtfKey: (ctx.dMaAlign > 0 || dRsi >= 52) ? (calProbC >= 49.0 ? 'bull_bull' : 'bull_bear') : (calProbC >= 49.0 ? 'bear_bull' : 'bear_bear'),
       tier: tier, contribs: contribs, hitCombos: hitCombos,
       actualToClose: actualToClose, actual60m: actual60m
     };
@@ -1158,7 +1158,7 @@
       verifyBanner = '<div class="po-banner ' + (hit ? 'po-good-good' : 'po-good-bad') + '" style="margin-bottom:10px">' +
         '<b>⏱ 盘中回放验证（截点 ' + state.intraSess.t[iE.lim] + ' → 收盘）</b>' +
         '<span>模型当时给出 <b>' + iE.tier.label + '</b>（收涨概率 ' + iE.calProbC.toFixed(1) + '%），事后真实走势：至收盘 <b>' + fmtSgn(iE.actualToClose, 2, '%') + '</b>，+60m <b>' + fmtSgn(iE.actual60m, 2, '%') + '</b>。</span>' +
-      '</div>' + mtfHtml;
+      '</div>';
     }
 
     var combosHtml = iE.hitCombos.length
@@ -1218,7 +1218,7 @@
             '<div class="plan-cell"><div class="pl">昨日高 / 低 (PDH / PDL)</div><div class="pv">' + iE.pdh.toFixed(2) + ' / ' + iE.pdl.toFixed(2) + '</div><div class="ps">隔夜跳空 ' + fmtSgn(iE.gapPct, 2, '%') + '</div></div>' +
           '</div>' +
         '</div>' +
-      '</div>';
+      '</div>' + mtfHtml;
   }
 
   function renderMethodManual() {
@@ -1242,7 +1242,7 @@
     document.getElementById('methodBody').innerHTML =
       '<div class="grid-2">' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">一、日 K 未来 20 交易日模型（严格 OOS &gt; ' + dm.is_cutoff + ' · n=' + dm.n_oos + ' · OOS IC=' + fmtSgn(dm.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">剔除跨牛熊易翻转的裸线性动量，精选 10 个跨周期稳健因子（布林带宽、MACD、OBV流向、放量比、52W新高邻近、低波主升、超卖锤子共振、日内收盘实体强弱、跳空回吐与高波弱势罚项），高 L2 正则锁参于 IS，冻结验证 OOS 五分位完美单调（46.2% → 52.9%）。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">剔除跨牛熊易翻转的裸线性动量，升级为 v2.0 15 因子共振模型（核心新增趋势信噪比 BBW/ATR、MACD×OBV 量价共振、均线×MACD×OBV 三重共振、KDJ 强势动能与 VCP 缩量放量突破），高 L2 正则锁参于 IS，冻结 OOS IC 跃升至 +0.0529，五分位完美单调（44.9% → 53.3%）。</p>' +
           '<div class="tbl-wrap">' + qTbl(dm.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(dm.combos) + '</div>' +
         '</div>' +
