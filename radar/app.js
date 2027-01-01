@@ -1030,7 +1030,7 @@
       aTxt = '<b>高危共振警示</b>：日 K 20D 结构偏弱（<b>' + dE.calProb.toFixed(1) + '%</b>），且日内处于高开回落或派发压制区（收涨概率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>）。严禁抄底追涨，持仓宜逢反抽 VWAP（' + iE.vw.toFixed(2) + '）减仓或严守止损。';
     } else if (dDir > 0 && iDir < 0) {
       bCls = 'div'; tTxt = '⚖️ 日强但日内高位偏离（勿追高 · 等回踩）';
-      aTxt = '中期 20D 结构占优（胜率 <b>' + dE.calProb.toFixed(1) + '%</b>），但当前日内已过度拉升或偏离均价（至收盘胜率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>，v4.1 实证盘中追高胜率仅 38.8%）。<b>买方执行纪律</b>：切忌盘中追高，耐心等回踩 VWAP（' + iE.vw.toFixed(2) + '）或次日开盘再低吸。';
+      aTxt = '中期 20D 结构占优（胜率 <b>' + dE.calProb.toFixed(1) + '%</b>），但当前日内已过度拉升或偏离均价（至收盘胜率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>，v4.5 实证盘中追高回吐风险显著高于顺势低波承接）。<b>买方执行纪律</b>：切忌盘中追高，耐心等回踩 VWAP（' + iE.vw.toFixed(2) + '）或次日开盘再低吸。';
     } else if (dDir < 0 && iDir > 0) {
       bCls = 'div'; tTxt = '⚖️ 日弱但日内超卖修复（仅轻仓短线反抽）';
       aTxt = '日内具备超卖均值回归弹性（至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>），但日 K 20D 中期结构仍弱（<b>' + dE.calProb.toFixed(1) + '%</b>）。定性为<b>短线 T+0/日内反抽博弈</b>，不宜重仓恋战过夜，触及日线阻力或 VWAP 上沿即止盈。';

@@ -322,8 +322,8 @@
     var ofiCls = ofi5m >= 0.18 ? 'sig-bull' : (ofi5m <= -0.18 ? 'sig-bear' : 'sig-neut');
     var rvTag = rv30m <= 0.45 ? ('低波稳健 ' + rv30m.toFixed(2) + '%') : (rv30m >= 1.10 ? ('高波脉冲 ' + rv30m.toFixed(2) + '%') : ('常规波动 ' + rv30m.toFixed(2) + '%'));
     var rvCls = rv30m <= 0.45 ? 'sig-bull' : (rv30m >= 1.10 ? 'sig-warn' : 'sig-neut');
-    rows.push({ k: '5m OFI × 站稳VWAP (v4.5)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.0 1h OOS 王牌因子 IC +0.0817）' });
-    rows.push({ k: '30m 已实现波动 RV (v4.5)', pill: rvTag, cls: rvCls, d: 'v4.4 实证：低 30m RV 在美/港/A 三地全为正贡献（Top-12 精简全池 OOS IC +0.190）' });
+    rows.push({ k: '5m OFI × 站稳VWAP (v4.5)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.5 日K+日内实证核心筹码指标）' });
+    rows.push({ k: '30m 已实现波动 RV (v4.5)', pill: rvTag, cls: rvCls, d: 'v4.5 实证：低 30m RV 在美/港/A 三地全为正贡献（Top-12 精简全池 OOS IC +0.190）' });
     // v4.1 Past-10D Intraday Memory Flow (strictly from prior completed sessions in stockData)
     var priorSess = (stockData && stockData.sessions) ? stockData.sessions.filter(function (ps) { return ps && ps.d && ps.d < sess.d && ps.c && ps.c.length >= 20; }).slice(-10) : [];
     if (priorSess.length >= 1) {
