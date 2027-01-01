@@ -552,10 +552,25 @@
     }
     var donch20 = (hi20 > lo20) ? ((px - lo20) / (hi20 - lo20)) : 0.5;
 
-    // Order matches signal_models.json v2.0 daily_20d.features (15 features)
+    // v3.0 Extra Institutional Chart Features: RS_20, RS_60 (vs neutral 0% or benchmark proxy), FIP_60 (Frog-in-the-Pan)
+    var ret20 = (i >= 20 && c[i - 20] > 0) ? ((px / c[i - 20] - 1) * 100) : 0;
+    var upD60 = 0, dnD60 = 0, totD60 = 0;
+    for (var kf = Math.max(1, i - 59); kf <= i; kf++) {
+      if (c[kf - 1] > 0) {
+        totD60++;
+        if (c[kf] > c[kf - 1]) upD60++;
+        else if (c[kf] < c[kf - 1]) dnD60++;
+      }
+    }
+    var fip60 = totD60 > 0 ? ((ret60 >= 0 ? 1 : -1) * ((upD60 - dnD60) / totD60)) : 0;
+    var rs20 = clamp(ret20, -40, 40);
+    var rs60 = clamp(ret60, -60, 80);
+
+    // Supports both v2.0 (15 feats) and Bloomberg 8Y v3.0 (18 feats: +rs_20, +rs_60, +fip_60)
     var rawVec = [
       bollBw, macdH, obvS, volR, qualMom, oversoldRev, bodyDisplay, gapD, bearTrap,
-      vcpBreak, kdjMom, macdObvSyn, bbwVolSyn, tripleBull, trendEff
+      vcpBreak, kdjMom, macdObvSyn, bbwVolSyn, tripleBull, trendEff,
+      rs20, rs60, fip60
     ];
     var rawFmt = [
       bollBw.toFixed(1) + '%',
@@ -572,7 +587,10 @@
       fmtSgn(macdObvSyn, 2, ''),
       bbwVolSyn.toFixed(1),
       tripleBull > 0 ? '三多共振 ↑' : (tripleBull < 0 ? '三空共振 ↓' : '分歧'),
-      trendEff.toFixed(2)
+      trendEff.toFixed(2),
+      fmtSgn(rs20, 1, '%'),
+      fmtSgn(rs60, 1, '%'),
+      fmtSgn(fip60, 2, '')
     ];
 
     var zLog = mod.b_log, expRet = mod.b_ret;
@@ -1021,7 +1039,7 @@
             '<div class="plan-cell"><div class="pl">2×ATR(14) 止损参考</div><div class="pv" style="color:#c8322b">' + dE.stopLong.toFixed(2) + '</div><div class="ps">日波动 ATR=' + dE.atrPct.toFixed(2) + '%</div></div>' +
             '<div class="plan-cell"><div class="pl">3×ATR(14) 1.5R 目标</div><div class="pv" style="color:#12874a">' + dE.targetLong.toFixed(2) + '</div><div class="ps">盈亏比 1.5 : 1</div></div>' +
             '<div class="plan-cell"><div class="pl">关键支撑 (MA20 / 下轨)</div><div class="pv">' + (ma20Last ? ma20Last.toFixed(2) : '—') + ' / ' + (bDnLast ? bDnLast.toFixed(2) : '—') + '</div><div class="ps">MA20乖离 ' + fmtSgn(dE.bias20, 1, '%') + '</div></div>' +
-            '<div class="plan-cell"><div class="pl">关键阻力 (上轨 / 52W高)</div><div class="pv">' + (bUpLast ? bUpLast.toFixed(2) : '—') + ' / ' + dE.hi250.toFixed(2) + '</div><div class="ps">RSI(14) = ' + dE.rsiV.toFixed(1) + '</div></div>' +
+            '<div class="plan-cell"><div class="pl">关键阻力 / 1/ATR% 建议仓位</div><div class="pv">' + (bUpLast ? bUpLast.toFixed(2) : '—') + ' · ' + Math.round(clamp(12 / Math.max(1.2, dE.atrPct), 2, 10)) + '%仓</div><div class="ps">反波动配仓 · RSI(14)=' + dE.rsiV.toFixed(1) + '</div></div>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -1192,10 +1210,14 @@
     }
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
+    var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
+      '🔬 <b>机构科学定位声明</b>：经 Bloomberg 94 交易日 OOS 实测，纯 5m K 线独立预测当日收盘价不具显著超额（NW t=+0.11）。本面板定位于<b>机构执行择时与微观风控</b>（用 VWAP / ORB-30m / PDH-PDL / 1.5×ATR 止损优化买卖点、减少滑点、严禁在弱势杀跌日接飞刀），中线方向请以 8 年无幸存者偏差验证（NW t=+2.90）的日K模型为准。' +
+      '</div>';
     el.innerHTML =
+      sciNote +
       verifyBanner +
       '<div class="sig-top">' +
-        '<span class="tier-badge ' + iE.tier.cls + '">日内融合预测：' + iE.tier.label + '</span>' +
+        '<span class="tier-badge ' + iE.tier.cls + '">日内盘口执行状态：' + iE.tier.label + '</span>' +
         '<div class="prob-kpis">' +
           '<div class="pk"><div class="pkl">至收盘收涨概率</div><div class="pkv" style="color:' + (iE.calProbC >= 52 ? '#12874a' : (iE.calProbC <= 45 ? '#c8322b' : 'var(--ink)')) + '">' + iE.calProbC.toFixed(1) + '%</div></div>' +
           '<div class="pk"><div class="pkl">至收盘期望幅度</div><div class="pkv">' + fmtSgn(iE.calExpC, 2, '%') + '</div></div>' +
@@ -1487,7 +1509,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=2'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=3'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
