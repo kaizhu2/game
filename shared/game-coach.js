@@ -5,7 +5,7 @@
   var MODEL_V4 = null;
   (function loadV4Models() {
     if (typeof fetch !== 'function') return;
-    var urls = ['../data/signal_models.json?v=5', './data/signal_models.json?v=5'];
+    var urls = ['../data/signal_models.json?v=6', './data/signal_models.json?v=6'];
     (function tryNext(idx) {
       if (idx >= urls.length) return;
       fetch(urls[idx]).then(function (r) {
@@ -167,9 +167,9 @@
     }
 ,
     {
-      k: 'v4.1 日K+日内联合模型 (28因子 · OOS IC +0.1227)',
+      k: 'v4.1 日K+日内联合模型 (28因子 · OOS IC +0.1264)',
       what: '在 WorkBuddy 1,441 只三地股票 2026 冻结 OOS（n=63,071）上重训升级：锚定 8 年 Bloomberg 基座、修复 RS 市场基准与罚项符号，融合低波/52W新高与 5 维真实 1h 日内微观结构。',
-      read: '五分位 100% 单调（Q1 37.5% / -3.23% → Q5 49.5% / +0.26%，Q5-Q1 多空价差 +3.49%/20D），新增成交额稳定度与量价相关性后美/港/A 三市场同步再提效。',
+      read: '五分位 100% 单调（Q1 37.7% / -3.14% → Q5 50.6% / +0.47%，Q5-Q1 多空价差 +3.61%/20D），新增成交额稳定度与量价相关性后美/港/A 三市场同步再提效。',
       trap: '不要用短期单一牛熊片段无约束拟合权重——短窗过拟合高波风格会在次年遭遇剧烈符号反转。'
     },
     {
@@ -186,8 +186,8 @@
     },
     {
       k: '修正版日K×日内四象限矩阵 (358股 OOS 实证)',
-      what: '基于 358 只核心股（OOS n=17,788，v4.1 融入过去 10 日日内流后 IC 升至 +0.1323、Q5 胜率 52.9%）实证纠偏：日内模型本质是均值回归/防追高择时。',
-      read: '最佳买点是「日线强势 × 日内高胜率回踩」（OOS 胜率 50.5%，均收益 +0.040%）；而「日线强势 × 日内高位偏离追高」胜率暴跌至 38.8%（-0.178%）！',
+      what: '基于 358 只核心股（OOS n=17,788，v4.1 融入过去 10 日日内流后 IC 升至 +0.1314、Q5 胜率 52.2%）实证纠偏：日内模型本质是均值回归/防追高择时。',
+      read: '最佳买点是「日线强势 × 日内高胜率回踩」（OOS 胜率 49.0%，均收益 +0.021%）；而「日线强势 × 日内高位偏离追高」胜率暴跌至 38.8%（-0.173%）！',
       trap: '看到日线多头就盘中放量追高偏离 VWAP —— 实证显示盘中追高比等回踩低吸胜率低 11.7 个百分点。'
     },
     {
@@ -807,7 +807,7 @@
       ['KDJ & 三重共振', pill(setup.triTone || 'neut', setup.triLabel || '—'), 'KDJ(9,3,3) J=' + (setup.kdjJ !== undefined ? setup.kdjJ : '—') + ' · 均线×MACD×OBV协同'],
       ['GK低波×52W新高 (v4.0)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
       ['成交额稳定×量价 (v4.1)', pill(setup.amtTone || 'neut', setup.amtLabel || '—'), '20D 成交额波动系数 CV=' + (setup.amtCv20 !== undefined ? setup.amtCv20 : '—') + ' · 量价相关 ' + (setup.pvCorr20 !== undefined ? ((setup.pvCorr20 >= 0 ? '+' : '') + setup.pvCorr20) : '—')],
-      ['v4.1 联合模型评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (OOS IC +0.1227)') : '28因子日K+日内联合模型 (OOS IC +0.1227)']
+      ['v4.1 联合模型评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (OOS IC +0.1264)') : '28因子日K+日内联合模型 (OOS IC +0.1264)']
     ];
     return '<div class="ta-diag-grid">' + rows.map(function (r) {
       return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';

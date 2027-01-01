@@ -1333,7 +1333,7 @@
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
-      '🔬 <b>机构科学定位声明</b>：v4.1 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1323；日线多头×日内回踩胜率 50.5% (+0.04%) vs 盘中追高仅 38.8% (-0.18%)），中线方向以 28 因子日K+日内联合模型（OOS IC +0.1227，Q1→Q5 单调 +3.49%/20D）为准。' +
+      '🔬 <b>机构科学定位声明</b>：v4.1 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1314；日线多头×日内回踩胜率 49.0% (+0.02%) vs 盘中追高仅 38.8% (-0.17%)），中线方向以 28 因子日K+日内联合模型（OOS IC +0.1264，Q1→Q5 单调 +3.61%/20D）为准。' +
       '</div>';
     el.innerHTML =
       sciNote +
@@ -1386,12 +1386,12 @@
     document.getElementById('methodBody').innerHTML =
       '<div class="grid-2">' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">一、日 K 未来 20 交易日模型（严格 OOS &gt; ' + dm.is_cutoff + ' · n=' + dm.n_oos + ' · OOS IC=' + fmtSgn(dm.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1 联合模型（28 因子，新增成交额稳定度与量价相关性）锚定 8 年 Bloomberg 基座并修复 RS 市场基准与罚项符号，融合 Garman-Klass 低波/52周新高与 5 维真实 1h 日内微观结构（VWAP 站稳占比、小时级 OFI、VWAP 溢价、午盘-早盘强度差、日内效率 ER），在 1,441 只股票 2026 冻结 OOS 上 Rank IC 达 +0.1227，五分位 100% 单调（37.5% → 49.5%，Q5-Q1 +3.49%/20D）。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1 联合模型（28 因子含息全复权，新增成交额稳定度与量价相关性）锚定 8 年 Bloomberg 基座并修复 RS 市场基准与罚项符号，融合 Garman-Klass 低波/52周新高与 5 维真实 1h 日内微观结构（VWAP 站稳占比、小时级 OFI、VWAP 溢价、午盘-早盘强度差、日内效率 ER），在 1,441 只股票 2026 冻结 OOS 上 Rank IC 达 +0.1264，五分位 100% 单调（37.7% → 50.6%，Q5-Q1 +3.61%/20D）。</p>' +
           '<div class="tbl-wrap">' + qTbl(dm.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(dm.combos) + '</div>' +
         '</div>' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">二、日内分时 × 日线背景融合模型（严格 OOS &gt; ' + im.is_cutoff + ' · n=' + im.n_oos + ' · OOS IC=' + fmtSgn(im.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1（C2）在 358 只 WorkBuddy 股票（OOS n=17,788）上融合 23 维特征（在 v4.0 基础上新增昨日尾盘 1h 与过去 10 日日内 OFI/VWAP 溢价记忆流），To-Close OOS IC 跃升至 +0.1323、Q5 胜率 52.9%，并彻底修正 MTF 四象限实证逻辑。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1（C2）在 358 只 WorkBuddy 股票（OOS n=17,788）上融合 23 维特征（在 v4.0 基础上新增昨日尾盘 1h 与过去 10 日日内 OFI/VWAP 溢价记忆流），To-Close OOS IC 跃升至 +0.1314、Q5 胜率 52.2%，并彻底修正 MTF 四象限实证逻辑。</p>' +
           '<div class="tbl-wrap">' + qTbl(im.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(im.combos) + '</div>' +
         '</div>' +
@@ -1635,7 +1635,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=5'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=6'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
