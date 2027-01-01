@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=13', './data/signal_models.json?v=13'];
+    var urls = ['../data/signal_models.json?v=14', './data/signal_models.json?v=14'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
@@ -108,9 +108,9 @@
       fit: '适用：同板块龙头与二线标的分化期（强弱剪刀差持续扩大）。失效：极端超跌低质股在政策/流动性反转时出现短期逼空切换。'
     },
     ern_pead: {
-      name: '财报前抢跑过滤 + 公告后 PEAD 盈余漂移法',
-      stat: '20Q 实证（n=2,281 / 3,270）：财报前 1W 抢跑 ≥+4% 仍有 45.1% 概率公告周下跌（预期透支见光死）；财报周放量跳空 ≥+5% 后，次月 PEAD 延续胜率 55.5%（超额 +1.71%）。',
-      fit: '适用：财报前未过度透支、公告日放巨量跳空突破 ±1σ 波动走廊且 3 日不补缺的龙头。失效：前期涨幅过大叠加高波动率拥挤交易。'
+      name: 'v4.8 财报前四维实证（量价拥挤 + 波动/期权IV曲面 + 卖方一致预期 + PEAD漂移）',
+      stat: '2,226 宗美/港/A 5年纯PIT财报（2026盲测 n=456）：波动爆炸模型 OOS IC +0.386（Q5 5日均幅 11.4% / ≥8%概率 54.3% vs Q1 仅 3.3% / 5.5%）；T+1 方向模型 OOS IC +0.116（期权组 +0.131，Q1 拥挤脉冲组次日下跌胜率 62.6%、均跌 -1.77%）；T+5 方向融入卖方目标价修正与期权偏度后 OOS 升至 +0.052（美股 +0.128）。',
+      fit: '卖方绩前 1M 突击上调目标价（OOS -0.104）与绩前量能/短期波动脉冲（RV5/20、VRP）是「见光死」核心诱因；低预期折价空间（TP/PX）+ 低波清洁筹码 + 高防守偏度（Skew）更易走出绩后正向修复。'
     },
     sprint_timing: {
       name: '日线高频择时 vs 机械均线 vs 买入持有（震荡磨损实证）',
@@ -1320,7 +1320,7 @@
   }
 
 
-  // Shared v4.7 Pre-Earnings Price/Vol + Realized Vol Structure + PIT Options IV30 Dual Model Evaluator (15f)
+  // Shared v4.8 Pre-Earnings 4-Pillar Model Evaluator (22f: Price/Vol + Realized Vol + 5Y Options IV/Skew/PCR + 5Y EEO Consensus)
   function evaluateEarningsPre(ohlc, vols, t0Idx, opts) {
     if (!MODEL_V4 || !MODEL_V4.earnings_pre || !ohlc || t0Idx < 60 || t0Idx >= ohlc.length) return null;
     var mod = MODEL_V4.earnings_pre;
@@ -1355,15 +1355,13 @@
     var ln2c = 2 * Math.LN2 - 1, gkS = 0, gkC = 0;
     for (var kg = t0Idx - 19; kg <= t0Idx; kg++) {
       if (o[kg] > 0 && l[kg] > 0 && h[kg] >= l[kg] && c[kg] > 0) {
-        var lhl = Math.log(h[kg] / l[kg]);
-        var lco = Math.log(c[kg] / o[kg]);
+        var lhl = Math.log(h[kg] / l[kg]), lco = Math.log(c[kg] / o[kg]);
         gkS += Math.max(0, 0.5 * lhl * lhl - ln2c * lco * lco);
         gkC++;
       }
     }
     var pre_gk20 = _clamp(Math.sqrt(gkS / Math.max(1, gkC)) * 100, 0.3, 12);
 
-    // Multi-horizon realized volatility structure (RV5, RV20, RV60)
     var dr = [];
     for (var kr = t0Idx - 59; kr <= t0Idx; kr++) {
       if (kr > 0 && c[kr - 1] > 0) dr.push(c[kr] / c[kr - 1] - 1);
@@ -1374,9 +1372,7 @@
       for (var ii = 0; ii < arr.length; ii++) ss += arr[ii] * arr[ii];
       return Math.sqrt((ss / arr.length) * 252) * 100;
     }
-    var rv5 = rvCalc(dr.slice(-5));
-    var rv20 = rvCalc(dr.slice(-20));
-    var rv60 = rvCalc(dr);
+    var rv5 = rvCalc(dr.slice(-5)), rv20 = rvCalc(dr.slice(-20)), rv60 = rvCalc(dr);
     var pre_rv5_20 = _clamp(rv5 / Math.max(5, rv20), 0.3, 2.5);
     var pre_rv60 = _clamp(rv60, 8, 120);
 
@@ -1396,40 +1392,54 @@
     var atr60 = trs.reduce(function (a, b) { return a + b; }, 0) / trs.length;
     var pre_atr_rat = atr60 > 1e-8 ? _clamp(atr14 / atr60, 0.4, 2.2) : 1.0;
 
-    var pre_hist_ern_move = (opts && isFinite(opts.histErnMove)) ? _clamp(opts.histErnMove, 1, 25) : null;
-    var hasIv = !!(opts && isFinite(opts.iv30) && opts.iv30 > 0);
-    var pre_iv30 = hasIv ? _clamp(opts.iv30, 10, 150) : null;
+    var o0 = opts || {};
+    var pre_hist_ern_move = isFinite(o0.histErnMove) ? _clamp(o0.histErnMove, 1, 25) : null;
+    var hasIv = isFinite(o0.iv30) && o0.iv30 > 0;
+    var pre_iv30 = hasIv ? _clamp(o0.iv30, 10, 150) : null;
     var pre_vrp = hasIv ? _clamp(pre_iv30 - rv20, -40, 60) : null;
-    var pre_iv_chg4w = (opts && isFinite(opts.ivChg4w)) ? _clamp(opts.ivChg4w, -30, 40) : null;
-    var pre_iv_pct1y = (opts && isFinite(opts.ivPct1y)) ? _clamp(opts.ivPct1y, 0, 100) : null;
-    var lag_r1w = (opts && isFinite(opts.lagR1w)) ? _clamp(opts.lagR1w, -30, 30) : null;
+    var pre_iv_chg4w = isFinite(o0.ivChg4w) ? _clamp(o0.ivChg4w, -30, 40) : null;
+    var pre_iv_pct1y = isFinite(o0.ivPct1y) ? _clamp(o0.ivPct1y, 0, 100) : null;
+    var lag_r1w = isFinite(o0.lagR1w) ? _clamp(o0.lagR1w, -30, 30) : null;
+
+    var eeo_tp_upside = isFinite(o0.tpUpside) ? _clamp(o0.tpUpside, -50, 100) : null;
+    var eeo_tp_rev1m = isFinite(o0.tpRev1m) ? _clamp(o0.tpRev1m, -30, 30) : null;
+    var eeo_buy_rat = isFinite(o0.buyRat) ? _clamp(o0.buyRat, 0, 1) : null;
+    var eeo_fwd_pe = (isFinite(o0.fwdPe) && o0.fwdPe > 0) ? _clamp(o0.fwdPe, 3, 120) : null;
+    var hasEeo = (eeo_tp_upside !== null || eeo_tp_rev1m !== null || eeo_buy_rat !== null);
+
+    var opt_sk = isFinite(o0.optSk) ? _clamp(o0.optSk, -15, 25) : null;
+    var opt_pcr = (isFinite(o0.optPcr) && o0.optPcr > 0) ? _clamp(o0.optPcr, 0.2, 2.5) : null;
+    var opt_pcr_chg1m = isFinite(o0.optPcrChg1m) ? _clamp(o0.optPcrChg1m, -0.8, 0.8) : null;
 
     var raw = [
       pre_vol5_20, pre_vol10_60, pre_ret60, pre_amihud20,
       pre_gk20, pre_hist_ern_move, pre_boll_bw, pre_atr_rat,
       pre_rv5_20, pre_rv60,
       pre_iv30, pre_vrp, pre_iv_chg4w, pre_iv_pct1y,
-      lag_r1w
+      lag_r1w,
+      eeo_tp_upside, eeo_tp_rev1m, eeo_buy_rat, eeo_fwd_pe,
+      opt_sk, opt_pcr, opt_pcr_chg1m
     ];
     var zs = [];
     var nF = Math.min(raw.length, mod.mu.length, mod.sd.length);
     for (var jf = 0; jf < nF; jf++) {
-      if (raw[jf] === null || !isFinite(raw[jf])) zs.push(0); // Neutral z=0 when IV/lag unavailable
+      if (raw[jf] === null || !isFinite(raw[jf])) zs.push(0);
       else zs.push(_clamp((raw[jf] - mod.mu[jf]) / Math.max(1e-6, mod.sd[jf]), -3.5, 3.5));
     }
 
-    var dScore = 0, vScore = 0, dDrivers = [], vDrivers = [];
-    var wd = mod.direction_1d.weights, wv = mod.volatility_5d.weights;
+    var d1Score = 0, d5Score = 0, vScore = 0, d1Drv = [], d5Drv = [], vDrv = [];
+    var wd1 = mod.direction_1d.weights, wd5 = (mod.direction_5d && mod.direction_5d.weights) || wd1, wv = mod.volatility_5d.weights;
     for (var j = 0; j < nF; j++) {
-      var cd = (wd[j] || 0) * zs[j];
-      var cv = (wv[j] || 0) * zs[j];
-      dScore += cd; vScore += cv;
-      var fname = (mod.feat_meta[j] && mod.feat_meta[j].n) || mod.features[j];
-      if (Math.abs(cd) > 0.02) dDrivers.push({ n: fname, c: cd });
-      if (Math.abs(cv) > 0.02) vDrivers.push({ n: fname, c: cv });
+      var c1 = (wd1[j] || 0) * zs[j], c5 = (wd5[j] || 0) * zs[j], cv = (wv[j] || 0) * zs[j];
+      d1Score += c1; d5Score += c5; vScore += cv;
+      var fn = (mod.feat_meta[j] && mod.feat_meta[j].n) || mod.features[j];
+      if (Math.abs(c1) > 0.02) d1Drv.push({ n: fn, c: c1 });
+      if (Math.abs(c5) > 0.02) d5Drv.push({ n: fn, c: c5 });
+      if (Math.abs(cv) > 0.02) vDrv.push({ n: fn, c: cv });
     }
-    dDrivers.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
-    vDrivers.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+    d1Drv.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+    d5Drv.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+    vDrv.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
 
     function pickQ(qs, sc) {
       var hit = null;
@@ -1437,42 +1447,52 @@
       if (!hit && qs && qs.length) hit = sc < qs[0].lo ? qs[0] : qs[qs.length - 1];
       return hit;
     }
-    var dq = pickQ(mod.direction_1d.oos_quintiles, dScore);
+    var dq1 = pickQ(mod.direction_1d.oos_quintiles, d1Score);
+    var dq5 = pickQ(mod.direction_5d && mod.direction_5d.oos_quintiles, d5Score);
     var vq = pickQ(mod.volatility_5d.oos_quintiles, vScore);
-    var dirQ = dq ? dq.q : 3;
-    var volQ = vq ? vq.q : 3;
+    var dirQ = dq1 ? dq1.q : 3, dir5Q = dq5 ? dq5.q : 3, volQ = vq ? vq.q : 3;
+
     var dirLbl = dirQ >= 5 ? 'Q5 偏多清洁低波' : (dirQ === 4 ? 'Q4 温和偏多' : (dirQ === 3 ? 'Q3 方向中性' : (dirQ === 2 ? 'Q2 偏拥挤谨慎' : 'Q1 拥挤高危见光死')));
-    var dirTone = dirQ >= 4 ? 'bull' : (dirQ <= 2 ? 'bear' : 'neut');
+    var dir5Lbl = dir5Q >= 5 ? 'Q5 5D修复优选' : (dir5Q === 4 ? 'Q4 5D偏多' : (dir5Q === 3 ? 'Q3 5D中性' : (dir5Q === 2 ? 'Q2 5D偏弱' : 'Q1 5D预期过满防杀')));
     var volLbl = volQ >= 5 ? 'Q5 极高变盘预警' : (volQ === 4 ? 'Q4 偏高波动' : (volQ === 3 ? 'Q3 常规财报波动' : (volQ === 2 ? 'Q2 温和低波' : 'Q1 极低波动')));
-    var volTone = volQ >= 4 ? 'warn' : (volQ <= 2 ? 'bull' : 'neut');
 
     var alert = null;
     if (volQ >= 5 && dirQ <= 1) {
-      alert = { tone: 'bear', tag: '🚨 极高危雷区：方向Q1 + 波动Q5', desc: '2026 OOS 方向Q1次日下跌胜率 62.6%(均跌 -1.77%) 且波动Q5 5日均幅 11.4%' };
+      alert = { tone: 'bear', tag: '🚨 极高危雷区：T+1方向Q1 + 波动Q5', desc: '2026 OOS 方向Q1次日下跌胜率 62.6%(均跌 -1.77%) 且波动Q5 5日均幅 11.4%' };
+    } else if (eeo_tp_rev1m !== null && eeo_tp_rev1m >= 5 && dir5Q <= 2) {
+      alert = { tone: 'bear', tag: '⚠ 卖方突击抬目标价：防绩后5日见光死', desc: '绩前1M一致目标价上调 +' + eeo_tp_rev1m.toFixed(1) + '% 抬高门槛（3期稳定负IC，2026 OOS -0.104）' };
     } else if (dirQ <= 1) {
-      alert = { tone: 'bear', tag: '🚨 绩前拥挤+波动脉冲 Q1：防次日大跌', desc: '2026 OOS 次日下跌胜率 62.6% · 次日均跌 -1.77%（量能/期权VRP提前透支）' };
+      alert = { tone: 'bear', tag: '🚨 绩前拥挤+波动脉冲 Q1：防次日大跌', desc: '2026 OOS 次日下跌胜率 62.6% · 均跌 -1.77%（量能/期权VRP提前透支）' };
     } else if (volQ >= 5) {
-      alert = { tone: 'warn', tag: '⚡ 剧烈变盘预警：波动+期权IV Q5', desc: '2026 OOS 5日均幅 11.4% · ≥8%大波动概率 54.3% · ≥12%暴动概率 37.0%' };
-    } else if (dirQ >= 4 && volQ <= 2) {
-      alert = { tone: 'bull', tag: '🎯 稳健优选：清洁筹码 + 低波格局', desc: '2026 OOS Q4-Q5 偏多(次日胜率 55%+)且低波(Q1-Q2均幅 3.3%-4.8%)' };
+      alert = { tone: 'warn', tag: '⚡ 剧烈变盘预警：波动+期权IV Q5', desc: '2026 OOS 5日均幅 11.4% · ≥8%大波动概率 54%+ · ≥12%暴动概率 37%' };
+    } else if (dirQ >= 4 && dir5Q >= 4 && volQ <= 2) {
+      alert = { tone: 'bull', tag: '🎯 稳健优选：低波清洁筹码 + 折价安全垫', desc: '2026 OOS T+1/T+5 均偏多且低波(Q1-Q2均幅 3.3%-4.8%)，开奖回撤可控' };
     }
 
-    var mk = (opts && opts.market) ? opts.market : 'ALL';
     return {
-      version: '4.7.0',
-      market: mk, hasIv: hasIv,
+      version: '4.8.0', market: o0.market || 'ALL',
+      hasIv: hasIv, hasEeo: hasEeo,
       iv30: hasIv ? +pre_iv30.toFixed(1) : null,
       vrp: hasIv ? +pre_vrp.toFixed(1) : null,
       ivPct1y: pre_iv_pct1y !== null ? Math.round(pre_iv_pct1y) : null,
+      optSk: opt_sk !== null ? +opt_sk.toFixed(1) : null,
+      optPcr: opt_pcr !== null ? +opt_pcr.toFixed(2) : null,
       rv5_20: +pre_rv5_20.toFixed(2),
-      dirScore: +dScore.toFixed(3), dirQ: dirQ, dirLabel: dirLbl, dirTone: dirTone,
-      win1d: dq ? dq.win_1d : 50.0, avg1d: dq ? dq.avg_1d : 0.0,
-      volScore: +vScore.toFixed(3), volQ: volQ, volLabel: volLbl, volTone: volTone,
+      tpUpside: eeo_tp_upside !== null ? +eeo_tp_upside.toFixed(1) : null,
+      tpRev1m: eeo_tp_rev1m !== null ? +eeo_tp_rev1m.toFixed(1) : null,
+      buyRat: eeo_buy_rat !== null ? Math.round(eeo_buy_rat * 100) : null,
+      fwdPe: eeo_fwd_pe !== null ? +eeo_fwd_pe.toFixed(1) : null,
+      dirScore: +d1Score.toFixed(3), dirQ: dirQ, dirLabel: dirLbl, dirTone: dirQ >= 4 ? 'bull' : (dirQ <= 2 ? 'bear' : 'neut'),
+      win1d: dq1 ? dq1.win_1d : 50.0, avg1d: dq1 ? dq1.avg_1d : 0.0,
+      dir5Score: +d5Score.toFixed(3), dir5Q: dir5Q, dir5Label: dir5Lbl, dir5Tone: dir5Q >= 4 ? 'bull' : (dir5Q <= 2 ? 'bear' : 'neut'),
+      win5d: dq5 ? dq5.win_5d : 50.0, avg5d: dq5 ? dq5.avg_5d : 0.0,
+      volScore: +vScore.toFixed(3), volQ: volQ, volLabel: volLbl, volTone: volQ >= 4 ? 'warn' : (volQ <= 2 ? 'bull' : 'neut'),
       avgAbs5d: vq ? vq.avg_abs5d : 6.5, avgAbs1d: vq ? vq.avg_abs1d : 4.2,
       big8Prob: vq ? vq.big8_prob : 28.0, big12Prob: vq ? vq.big12_prob : 12.0,
       alert: alert,
-      dirDrivers: dDrivers.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · '),
-      volDrivers: vDrivers.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
+      dirDrivers: d1Drv.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · '),
+      dir5Drivers: d5Drv.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · '),
+      volDrivers: vDrv.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
     };
   }
 
