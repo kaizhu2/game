@@ -195,10 +195,22 @@ details.method-fold summary::-webkit-details-marker{display:none}
   <!-- CHART 3: REAL-TIME NEXT-QUARTER EARNINGS FORECAST (T+1 / T+5 PROBABILITY & EXPECTED RELEASE DATE) -->
   <div class="sec-card">
     <div class="sec-hd">
-      <h2 id="ernTitle">三、下季财报实时预判（T+1 / T+5 涨跌概率 · 虚线标示预计业绩发布日）</h2>
+      <h2 id="ernTitle">三、财报周期日 K 与历史回溯预判（T+1 / T+5 涨跌概率 · 虚线标示业绩发布日）</h2>
       <span class="src-pill" id="ernCountdown">计算预计财报日中…</span>
     </div>
-    <div id="chartEarnings" class="chart-main" style="height:370px"></div>
+    <div class="scrub-bar" id="ernScrubBar">
+      <button id="btnErnPrev" class="btn-sm" type="button" title="切换至上一历史财报周期">◀ 上一季</button>
+      <span id="ernCycleLabel" style="font-weight:800;color:var(--blue);min-width:165px;text-align:center">下季实盘预判</span>
+      <button id="btnErnNext" class="btn-sm" type="button" title="切换至下一财报周期">下一季 ▶</button>
+      <span style="font-weight:700;color:var(--ink2);margin-left:4px">📅 财报前1月滑块：</span>
+      <input id="ernScrubRange" type="range" min="-22" max="0" value="0">
+      <span id="ernScrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;min-width:130px">D-0 截点</span>
+      <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--ink2)">
+        <input id="chkErnVerify" type="checkbox" checked> 显示财报后 T+1/T+5 真实走势验证
+      </label>
+      <button id="btnErnLive" class="btn-sm" type="button">回到下季实盘</button>
+    </div>
+    <div id="chartEarnings" class="chart-main" style="height:390px"></div>
     <div id="ernSignalPanel" class="sig-panel">加载 v5.1 滚动多提前期财报雷达模型（D-0 / D-5 / D-15 / D-30 自适应切换）（量价 + 波动/期权曲面 + 卖方预期 + ROE动能 + 做空/两融）中…</div>
   </div>
 
