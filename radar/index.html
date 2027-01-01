@@ -57,9 +57,10 @@
 .sig-box{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 13px;min-width:0}
 .sig-box h4{margin:0 0 8px;font-size:12px;font-weight:800;color:var(--blue);display:flex;align-items:center;justify-content:space-between}
 
-.fc-row{display:grid;grid-template-columns:138px 1fr 64px;gap:8px;align-items:center;font-size:11.5px;padding:3px 0;border-bottom:1px dashed var(--line2)}
+.fc-row{display:grid;grid-template-columns:172px 1fr 66px;gap:8px;align-items:center;font-size:11.5px;padding:3px 0;border-bottom:1px dashed var(--line2)}
+@media(max-width:640px){.fc-row{grid-template-columns:132px 1fr 58px}}
 .fc-row:last-child{border-bottom:none}
-.fc-name{font-weight:600;color:var(--ink);white-space:nowrap}
+.fc-name{font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fc-bar-wrap{height:8px;border-radius:999px;background:var(--panel2);position:relative;overflow:hidden}
 .fc-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
 .fc-fill{position:absolute;top:0;bottom:0;border-radius:999px}

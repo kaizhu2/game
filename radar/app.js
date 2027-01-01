@@ -19,6 +19,7 @@
     quote: null,
     dailyBars: null,
     intraSess: null,
+    intraSessions: null,
     scrubIdx: null,
     showVerify: true,
     dailyPrefs: { ma: true, boll: true, macd: true, rsi: true, stop: true },
@@ -667,6 +668,7 @@
         k: mod.features[j],
         name: (mod.feat_meta[j] && mod.feat_meta[j].n) || mod.features[j],
         desc: (mod.feat_meta[j] && mod.feat_meta[j].d) || '',
+        isIntra: mod.features[j].indexOf('i_') === 0,
         raw: rawFmt[j],
         cLog: cLog,
         cRet: cRet
@@ -698,7 +700,7 @@
     return {
       px: px, ma5: ma5, ma20: ma20, ma60: ma60, boll: boll, rsi: rsi, macd: macd, atr: atrV, atrPct: atrPct,
       maAlign: maAlign, bias20: bias20, bollPb: bollPb, rsiV: rsiV, hi250: hi250,
-      stopLong: +(px - 2 * atrV).toFixed(3),
+      stopLong: +Math.max(0.01, px - 2 * atrV).toFixed(3),
       targetLong: +(px + 3 * atrV).toFixed(3),
       stopShort: +(px + 2 * atrV).toFixed(3),
       rawProb: rawProb, calProb: calProb, expRet: calRet,
@@ -896,7 +898,7 @@
     var tier = assignTierFromBins(rawProbC, mod.oos_quintiles);
     var calProbC = tier.bin ? (0.45 * rawProbC * 100 + 0.55 * tier.bin.win) : (rawProbC * 100);
     var calExpC = tier.bin ? (0.45 * expC + 0.55 * tier.bin.avg) : expC;
-    var calProb60 = 0.55 * rawProb60 * 100 + 0.45 * 47.2;
+    var calProb60 = 0.55 * rawProb60 * 100 + 0.45 * (mod.oos_base_win || 45.6);
 
     // Triggered classic intraday combos
     var hitCombos = [];
@@ -976,17 +978,17 @@
 
     var bCls = 'neut', tTxt = '⏸ 多周期中性观望', aTxt = '';
     if (dDir > 0 && iDir > 0) {
-      bCls = 'bull'; tTxt = '🔥 多周期多头共振（日K 20D 多 × 日内强）';
-      aTxt = '<b>顺大势 + 顺日内</b>：日 K 20D 胜率 <b>' + dE.calProb.toFixed(1) + '%</b>，日内至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>。策略建议：逢回踩 VWAP（' + iE.vw.toFixed(2) + '）或 EMA9 分批做多，日内防守 <b>' + iE.stopLong.toFixed(2) + '</b>，波段防守 2×ATR <b>' + dE.stopLong.toFixed(2) + '</b>。';
+      bCls = 'bull'; tTxt = '🔥 黄金买点共振（日K 20D 多 × 日内高胜率回踩）';
+      aTxt = '<b>顺大势 + 好买点</b>：日 K 20D 胜率 <b>' + dE.calProb.toFixed(1) + '%</b>，日内模型给出高胜率回踩/承接信号（至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>）。策略建议：围绕 VWAP（' + iE.vw.toFixed(2) + '）分批顺势介入，日内防守 <b>' + iE.stopLong.toFixed(2) + '</b>，波段防守 2×ATR <b>' + dE.stopLong.toFixed(2) + '</b>。';
     } else if (dDir < 0 && iDir < 0) {
-      bCls = 'bear'; tTxt = '❄️ 多周期空头共振（日K 20D 弱 × 日内弱）';
-      aTxt = '<b>逆风共振警示</b>：日 K 20D 胜率偏低（<b>' + dE.calProb.toFixed(1) + '%</b>），且日内受制于 VWAP 下方（收涨概率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>）。严禁左侧接飞刀，持仓宜逢反抽 VWAP（' + iE.vw.toFixed(2) + '）减仓或严守止损。';
+      bCls = 'bear'; tTxt = '❄️ 双空高危共振（日K 20D 弱 × 日内派发/过热）';
+      aTxt = '<b>高危共振警示</b>：日 K 20D 结构偏弱（<b>' + dE.calProb.toFixed(1) + '%</b>），且日内处于高开回落或派发压制区（收涨概率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>）。严禁抄底追涨，持仓宜逢反抽 VWAP（' + iE.vw.toFixed(2) + '）减仓或严守止损。';
     } else if (dDir > 0 && iDir < 0) {
-      bCls = 'div'; tTxt = '⚖️ 跨周期分歧（日K 20D 偏多 × 日内走弱）';
-      aTxt = '中期 20D 结构占优（胜率 <b>' + dE.calProb.toFixed(1) + '%</b>），但今日盘中承压（日内收涨仅 <b>' + iE.calProbC.toFixed(1) + '%</b>）。<b>买方执行纪律</b>：切忌急于在下跌途中追单，耐心等待尾盘企稳或次日重新站上 VWAP / 收阳确认再介入，避免日内浮亏被动止损。';
+      bCls = 'div'; tTxt = '⚖️ 日强但日内高位偏离（勿追高 · 等回踩）';
+      aTxt = '中期 20D 结构占优（胜率 <b>' + dE.calProb.toFixed(1) + '%</b>），但当前日内已过度拉升或偏离均价（至收盘胜率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>，v4.1 实证盘中追高胜率仅 38.8%）。<b>买方执行纪律</b>：切忌盘中追高，耐心等回踩 VWAP（' + iE.vw.toFixed(2) + '）或次日开盘再低吸。';
     } else if (dDir < 0 && iDir > 0) {
-      bCls = 'div'; tTxt = '⚖️ 跨周期分歧（日K 20D 偏弱 × 日内反抽）';
-      aTxt = '日内分时强劲（收涨 <b>' + iE.calProbC.toFixed(1) + '%</b>），但日 K 20D 胜率仍弱（<b>' + dE.calProb.toFixed(1) + '%</b>）。定性为<b>短线 T+0/日内博弈反抽</b>，不宜重仓恋战过夜，触及日内前高或偏离 +2σ 可分批止盈。';
+      bCls = 'div'; tTxt = '⚖️ 日弱但日内超卖修复（仅轻仓短线反抽）';
+      aTxt = '日内具备超卖均值回归弹性（至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>），但日 K 20D 中期结构仍弱（<b>' + dE.calProb.toFixed(1) + '%</b>）。定性为<b>短线 T+0/日内反抽博弈</b>，不宜重仓恋战过夜，触及日线阻力或 VWAP 上沿即止盈。';
     } else {
       bCls = 'neut'; tTxt = '⏸ 多周期中性震荡（无显著统计优势）';
       aTxt = '日 K 20D（<b>' + (dE ? dE.calProb.toFixed(1) + '%' : '—') + '</b>）与日内分时（<b>' + (iE ? iE.calProbC.toFixed(1) + '%' : '—') + '</b>）均处于中性区间。严格 OOS 纪律建议：<b>空仓观望或维持原仓</b>，等待有效突破 ORB-30m / 昨高昨低或日线出现超卖共振/主升突破再出手。';
@@ -1099,15 +1101,18 @@
 
   function renderFactorBarsHtml(contribs, maxItems) {
     var list = contribs.slice(0, maxItems || 8);
+    var ud = upDownColors();
     var maxAbs = Math.max(0.05, Math.max.apply(null, list.map(function (x) { return Math.abs(x.cLog); })));
     return list.map(function (x) {
       var pct = Math.min(48, Math.round(Math.abs(x.cLog) / maxAbs * 48));
       var pos = x.cLog >= 0;
-      var col = pos ? '#12874a' : '#c8322b';
+      var col = pos ? ud.up : ud.dn;
       var style = pos ? ('left:50%;width:' + pct + '%;background:' + col) : ('left:' + (50 - pct) + '%;width:' + pct + '%;background:' + col);
-      var tag = x.isDaily ? '<span style="font-size:9.5px;color:var(--purple);font-weight:700">[日线]</span> ' : '';
+      var tag = x.isDaily ? '<span style="font-size:9.5px;color:var(--purple);font-weight:700">[日线]</span> '
+        : (x.isIntra ? '<span style="font-size:9.5px;color:#0284c7;font-weight:700">[日内]</span> ' : '');
+      var cleanName = String(x.name || '').replace(/【[^】]+】/g, '');
       return '<div class="fc-row">' +
-        '<span class="fc-name">' + tag + x.name + '</span>' +
+        '<span class="fc-name" title="' + (x.name || '') + (x.desc ? (' — ' + x.desc) : '') + '">' + tag + cleanName + '</span>' +
         '<div class="fc-bar-wrap"><i class="fc-mid"></i><div class="fc-fill" style="' + style + '"></div></div>' +
         '<span class="fc-val" style="color:' + col + '">' + x.raw + '</span>' +
       '</div>';
@@ -1126,7 +1131,7 @@
             '<span style="font-weight:700">OOS胜率 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v2.0 15 因子（含趋势信噪比与多因子共振）OOS 校准概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.1 28 因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
@@ -1144,7 +1149,7 @@
       '</div>' +
       '<div class="sig-grid">' +
         '<div class="sig-box">' +
-          '<h4><span>📐 日 K 20D 因子归因拆解（绿=看多贡献 / 红=风险压制）</span><span style="font-size:10.5px;color:var(--ink3);font-weight:500">OOS IC ' + fmtSgn(mod.oos_ic, 4, '') + '</span></h4>' +
+          '<h4><span>📐 日 K 20D 因子归因拆解（右侧=看多贡献 / 左侧=风险压制）</span><span style="font-size:10.5px;color:var(--ink3);font-weight:500">OOS IC ' + fmtSgn(mod.oos_ic, 4, '') + '</span></h4>' +
           renderFactorBarsHtml(dE.contribs, 8) +
         '</div>' +
         '<div class="sig-box">' +
@@ -1326,7 +1331,7 @@
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
-      '🔬 <b>机构科学定位声明</b>：v4.0 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1323；日线多头×日内回踩胜率 50.5% (+0.04%) vs 盘中追高仅 38.8% (-0.18%)），中线方向以 28 因子日K+日内联合模型（OOS IC +0.1227，Q1→Q5 单调 +3.49%/20D）为准。' +
+      '🔬 <b>机构科学定位声明</b>：v4.1 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1323；日线多头×日内回踩胜率 50.5% (+0.04%) vs 盘中追高仅 38.8% (-0.18%)），中线方向以 28 因子日K+日内联合模型（OOS IC +0.1227，Q1→Q5 单调 +3.49%/20D）为准。' +
       '</div>';
     el.innerHTML =
       sciNote +
@@ -1417,7 +1422,8 @@
 
   function mergeQuoteIntoDaily(dBars, q) {
     if (!dBars || !q || !(q.px > 0)) return;
-    var qDate = (q.time && q.time.length >= 8) ? (q.time.slice(0, 4) + '-' + q.time.slice(4, 6) + '-' + q.time.slice(6, 8)) : '';
+    var dm = String(q.time || '').match(/(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})/);
+    var qDate = dm ? (dm[1] + '-' + dm[2] + '-' + dm[3]) : '';
     var lastD = dBars.d[dBars.d.length - 1];
     if (qDate && qDate > lastD) {
       dBars.d.push(qDate);
@@ -1458,6 +1464,7 @@
       if (cached.name) sym.name = cached.name;
       state.dailyBars = cached.dailyBars;
       state.intraSess = cached.intraSess;
+      state.intraSessions = cached.intraSessions || null;
       state.scrubIdx = state.intraSess ? (state.intraSess.t.length - 1) : null;
       state.lastDailyEval = state.dailyBars ? evaluateDaily20D(state.dailyBars, null) : null;
       if (state.dailyBars && state.lastDailyEval) { renderDailyChart(); renderDailySignalPanel(); }
@@ -1467,12 +1474,13 @@
     }
 
     document.getElementById('qName').textContent = '正在并行拉取 ' + sym.name + ' (' + sym.code + ') 实时行情…';
-    state.quote = null; state.dailyBars = null; state.intraSess = null; state.lastDailyEval = null; state.lastIntraEval = null;
+    state.quote = null; state.dailyBars = null; state.intraSess = null; state.intraSessions = null; state.lastDailyEval = null; state.lastIntraEval = null;
 
-    // Launch ALL 3 live streams 100% IN PARALLEL (zero waterfall!)
+    // Launch ALL 4 streams 100% IN PARALLEL (incl. local 60D 5m history for v4.1 Past-10D memory!)
     var pQuote = fetchTencentQuoteJSONP(sym.txCands);
     var pDaily = fetchLiveDaily(sym);
     var pIntra = fetchLiveIntraday(sym);
+    var pHistIntra = fetchLocalIntraFallback(sym);
 
     // Progressive Render 1: Paint Daily K-Line + 20D Model the instant Daily arrives (~250ms!)
     Promise.all([pDaily, pQuote]).then(function (arr) {
@@ -1505,12 +1513,13 @@
     });
 
     // Progressive Render 2: Paint Intraday Tape + Fusion Model the instant Intraday arrives!
-    Promise.all([pIntra, pDaily]).then(function (arr) {
+    Promise.all([pIntra, pDaily, pHistIntra]).then(function (arr) {
       if (mySeq !== reqSeq) return;
       try {
         var sess = enrichIntraSession(arr[0], sym, arr[1]);
         if (sess && sess.name && !state.quote) sym.name = sess.name;
         state.intraSess = sess;
+        state.intraSessions = (arr[2] && Array.isArray(arr[2].sessions)) ? arr[2].sessions : null;
         state.scrubIdx = sess ? (sess.t.length - 1) : null;
         if (sess) {
           updateScrubAndRedraw();
@@ -1521,7 +1530,7 @@
         }
         TICKER_CACHE[sym.code] = {
           ts: Date.now(), name: sym.name,
-          quote: state.quote, dailyBars: state.dailyBars, intraSess: state.intraSess
+          quote: state.quote, dailyBars: state.dailyBars, intraSess: state.intraSess, intraSessions: state.intraSessions
         };
       } catch (err) {
         console.error('[Radar] Intraday render error:', err);
@@ -1618,7 +1627,7 @@
     };
 
     window.addEventListener('wb-theme-change', function () { renderDailyChart(); renderIntradayChart(); });
-    window.addEventListener('wb-color-change', function () { renderResonanceBanner(); renderDailyChart(); renderIntradayChart(); });
+    window.addEventListener('wb-color-change', function () { renderResonanceBanner(); renderDailyChart(); renderIntradayChart(); renderDailySignalPanel(); renderIntradaySignalPanel(); });
   }
 
   function init() {
