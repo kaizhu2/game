@@ -4,10 +4,10 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=11', './data/signal_models.json?v=11'];
+    var urls = ['../data/signal_models.json?v=12', './data/signal_models.json?v=12'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
-        if (d && d.daily_20d) MODEL_V4 = d;
+        if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
       }).catch(function () {});
       return;
     }
@@ -18,7 +18,7 @@
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).then(function (d) {
-        if (d && d.daily_20d) MODEL_V4 = d;
+        if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
       }).catch(function () { tryNext(idx + 1); });
     })(0);
   })();
@@ -1319,6 +1319,127 @@
     };
   }
 
+
+  // Shared v4.6 Pre-Earnings Price/Volume Dual Model Evaluator (Direction T+1 + 5D Volatility Explosion, strictly PIT at t0Idx)
+  function evaluateEarningsPre(ohlc, vols, t0Idx, opts) {
+    if (!MODEL_V4 || !MODEL_V4.earnings_pre || !ohlc || t0Idx < 60 || t0Idx >= ohlc.length) return null;
+    var mod = MODEL_V4.earnings_pre;
+    var o = [], h = [], l = [], c = [], v = [];
+    for (var i = 0; i <= t0Idx; i++) {
+      var b = ohlc[i];
+      o.push(b[0]); c.push(b[1]); l.push(b[2]); h.push(b[3]);
+      v.push(Math.max(0, (vols && vols[i]) || 0));
+    }
+    var c0 = c[t0Idx];
+    if (!(c0 > 0)) return null;
+
+    var s5 = 0, s10 = 0, s20 = 0, s60 = 0;
+    for (var k = t0Idx - 59; k <= t0Idx; k++) {
+      s60 += v[k];
+      if (k >= t0Idx - 19) s20 += v[k];
+      if (k >= t0Idx - 9) s10 += v[k];
+      if (k >= t0Idx - 4) s5 += v[k];
+    }
+    var pre_vol5_20 = _clamp(Math.log(((s5 / 5) + 1) / ((s20 / 20) + 1)), -1.5, 1.5);
+    var pre_vol10_60 = _clamp(Math.log(((s10 / 10) + 1) / ((s60 / 60) + 1)), -1.5, 1.5);
+    var pre_ret60 = c[t0Idx - 60] > 0 ? _clamp((c0 / c[t0Idx - 60] - 1) * 100, -60, 100) : 0;
+
+    var amiS = 0;
+    for (var ka = t0Idx - 19; ka <= t0Idx; ka++) {
+      var amt = Math.max(1e-3, c[ka] * v[ka]);
+      var ar = c[ka - 1] > 0 ? Math.abs(c[ka] / c[ka - 1] - 1) : 0;
+      amiS += ar / amt;
+    }
+    var pre_amihud20 = _clamp(Math.log(1 + (amiS / 20) * 1e9), 0, 10);
+
+    var ln2c = 2 * Math.LN2 - 1, gkS = 0, gkC = 0;
+    for (var kg = t0Idx - 19; kg <= t0Idx; kg++) {
+      if (o[kg] > 0 && l[kg] > 0 && h[kg] >= l[kg] && c[kg] > 0) {
+        var lhl = Math.log(h[kg] / l[kg]);
+        var lco = Math.log(c[kg] / o[kg]);
+        gkS += Math.max(0, 0.5 * lhl * lhl - ln2c * lco * lco);
+        gkC++;
+      }
+    }
+    var pre_gk20 = _clamp(Math.sqrt(gkS / Math.max(1, gkC)) * 100, 0.3, 12);
+
+    var m20 = 0;
+    for (var kb = t0Idx - 19; kb <= t0Idx; kb++) m20 += c[kb];
+    m20 /= 20;
+    var v20 = 0;
+    for (var kb2 = t0Idx - 19; kb2 <= t0Idx; kb2++) v20 += (c[kb2] - m20) * (c[kb2] - m20);
+    var pre_boll_bw = m20 > 0 ? _clamp(4 * Math.sqrt(v20 / 20) / m20 * 100, 2, 60) : 12;
+
+    var trs = [];
+    for (var kt = t0Idx - 59; kt <= t0Idx; kt++) {
+      var prevC = kt > 0 ? c[kt - 1] : o[kt];
+      trs.push(Math.max(h[kt] - l[kt], Math.abs(h[kt] - prevC), Math.abs(l[kt] - prevC)));
+    }
+    var atr14 = trs.slice(-14).reduce(function (a, b) { return a + b; }, 0) / 14;
+    var atr60 = trs.reduce(function (a, b) { return a + b; }, 0) / trs.length;
+    var pre_atr_rat = atr60 > 1e-8 ? _clamp(atr14 / atr60, 0.4, 2.2) : 1.0;
+
+    var pre_hist_ern_move = (opts && isFinite(opts.histErnMove)) ? _clamp(opts.histErnMove, 1, 25) : (mod.mu[5] || 6.0);
+
+    var raw = [pre_vol5_20, pre_vol10_60, pre_ret60, pre_amihud20, pre_gk20, pre_hist_ern_move, pre_boll_bw, pre_atr_rat];
+    var zs = [];
+    for (var jf = 0; jf < raw.length; jf++) {
+      zs.push(_clamp((raw[jf] - mod.mu[jf]) / Math.max(1e-6, mod.sd[jf]), -3.5, 3.5));
+    }
+
+    var dScore = 0, vScore = 0, dDrivers = [], vDrivers = [];
+    var wd = mod.direction_1d.weights, wv = mod.volatility_5d.weights;
+    for (var j = 0; j < zs.length; j++) {
+      var cd = (wd[j] || 0) * zs[j];
+      var cv = (wv[j] || 0) * zs[j];
+      dScore += cd; vScore += cv;
+      var fname = (mod.feat_meta[j] && mod.feat_meta[j].n) || mod.features[j];
+      if (Math.abs(cd) > 0.02) dDrivers.push({ n: fname, c: cd });
+      if (Math.abs(cv) > 0.02) vDrivers.push({ n: fname, c: cv });
+    }
+    dDrivers.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+    vDrivers.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+
+    function pickQ(qs, sc) {
+      var hit = null;
+      (qs || []).forEach(function (b) { if (!hit && sc >= b.lo && sc <= b.hi) hit = b; });
+      if (!hit && qs && qs.length) hit = sc < qs[0].lo ? qs[0] : qs[qs.length - 1];
+      return hit;
+    }
+    var dq = pickQ(mod.direction_1d.oos_quintiles, dScore);
+    var vq = pickQ(mod.volatility_5d.oos_quintiles, vScore);
+    var dirQ = dq ? dq.q : 3;
+    var volQ = vq ? vq.q : 3;
+    var dirLbl = dirQ >= 5 ? 'Q5 偏多清洁筹码' : (dirQ === 4 ? 'Q4 温和偏多' : (dirQ === 3 ? 'Q3 方向中性' : (dirQ === 2 ? 'Q2 偏拥挤谨慎' : 'Q1 拥挤见光死高危')));
+    var dirTone = dirQ >= 4 ? 'bull' : (dirQ <= 2 ? 'bear' : 'neut');
+    var volLbl = volQ >= 5 ? 'Q5 极高变盘预警' : (volQ === 4 ? 'Q4 偏高波动' : (volQ === 3 ? 'Q3 常规财报波动' : (volQ === 2 ? 'Q2 温和低波' : 'Q1 极低波动')));
+    var volTone = volQ >= 4 ? 'warn' : (volQ <= 2 ? 'bull' : 'neut');
+
+    var alert = null;
+    if (volQ >= 5 && dirQ <= 2) {
+      alert = { tone: 'bear', tag: '🚨 高危雷区：绩前拥挤 + 剧烈变盘 Q5', desc: '2026 OOS Q5 5日均幅 11.3% (≥8%概率 55.4%) 且筹码偏拥挤，慎防见光死大跌' };
+    } else if (volQ >= 5) {
+      alert = { tone: 'warn', tag: '⚡ 剧烈变盘预警：波动模型 Q5', desc: '2026 OOS 5日均幅 11.3% · ≥8%大波动概率 55.4% · ≥12%暴动概率 37.0%（vs Q1 仅 3.5%）' };
+    } else if (dirQ <= 1) {
+      alert = { tone: 'bear', tag: '⚠ 绩前抢跑拥挤 Q1：防次日兑现', desc: '2026 OOS T+1 胜率 46.2% / 均跌 -0.60%，量能提前透支易触发见光死' };
+    } else if (dirQ >= 4 && volQ <= 2) {
+      alert = { tone: 'bull', tag: '🎯 稳健优选：清洁筹码 + 低波格局', desc: '2026 OOS Q4-Q5 偏多且低波(Q1-Q2均幅 3.5%-4.8%)，开奖回撤可控' };
+    }
+
+    var mk = (opts && opts.market) ? opts.market : 'ALL';
+    return {
+      market: mk,
+      dirScore: +dScore.toFixed(3), dirQ: dirQ, dirLabel: dirLbl, dirTone: dirTone,
+      win1d: dq ? dq.win_1d : 50.0, avg1d: dq ? dq.avg_1d : 0.0,
+      volScore: +vScore.toFixed(3), volQ: volQ, volLabel: volLbl, volTone: volTone,
+      avgAbs5d: vq ? vq.avg_abs5d : 6.5, avgAbs1d: vq ? vq.avg_abs1d : 4.2,
+      big8Prob: vq ? vq.big8_prob : 28.0, big12Prob: vq ? vq.big12_prob : 12.0,
+      alert: alert,
+      dirDrivers: dDrivers.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · '),
+      volDrivers: vDrivers.slice(0, 2).map(function (x) { return x.n + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
+    };
+  }
+
   window.WBCoach = {
     EMPIRICAL: EMPIRICAL,
     EMPIRICAL_20D: EMPIRICAL_20D,
@@ -1341,6 +1462,7 @@
     fmtAmt: fmtAmt,
     analyzeSetup: analyzeSetup,
     evaluateIntradayV4: evaluateIntradayV4,
+    evaluateEarningsPre: evaluateEarningsPre,
     diagnoseProcessOutcome: diagnoseProcessOutcome,
     mountIndicatorBar: mountIndicatorBar,
     refreshHintDrawer: refreshHintDrawer,

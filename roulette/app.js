@@ -42,6 +42,7 @@
       dts.push(st.d[j]);
     }
     var setup = WBCoach.analyzeSetup(ohlc, vols, PRE, PRE + FWD, { market: ev.m });
+    var ernPre = WBCoach.evaluateEarningsPre ? WBCoach.evaluateEarningsPre(ohlc, vols, PRE, { market: ev.m, histErnMove: ev.histErnMove }) : null;
     var r3mPre = (closes[PRE] / closes[0] - 1) * 100;
     var r1wPre = (closes[PRE] / closes[Math.max(0, PRE - 5)] - 1) * 100;
     var r5dFwd = (closes[PRE + 5] / closes[PRE] - 1) * 100;
@@ -54,8 +55,8 @@
     var vrPost1 = WBCoach.volRatio(vols, PRE + 1);
 
     state.round = Object.assign({}, ev, {
-      dts: dts, ohlc: ohlc, closes: closes, amts: amts,
-      setup: setup,
+      dts: dts, ohlc: ohlc, closes: closes, amts: amts, vols: vols,
+      setup: setup, ernPre: ernPre,
       r3mPre: r3mPre, r1wPre: r1wPre, r5dFwd: r5dFwd, r20dFwd: r20dFwd,
       rv20: rv20, pitBand5d: pitBand5d, gap1: gap1, vrPost1: vrPost1
     });
@@ -67,6 +68,7 @@
   function renderRound() {
     var r = state.round;
     if (!r) return;
+    if (!r.ernPre && WBCoach.evaluateEarningsPre) r.ernPre = WBCoach.evaluateEarningsPre(r.ohlc, r.vols, PRE, { market: r.m, histErnMove: r.histErnMove });
     var ud = upDown(), stp = r.setup;
     document.getElementById('roundTitle').textContent = state.revealed
       ? ('财报揭晓：' + r.n + ' (' + r.c + ') ' + r.p + ' · 公告后 5 日真实涨跌 ' + fmtSgn(r.r5dFwd))
@@ -78,6 +80,7 @@
       { l: 'T0 历史 1σ 5日波动走廊', v: '±' + r.pitBand5d.toFixed(1) + '%', s: '严格 PIT 20D年化波动 ' + r.rv20.toFixed(0) + '%（零未来IV泄露）' },
       { l: 'Wilder RSI(14) / BOLL %B', v: (stp.rsi0 !== null ? stp.rsi0.toFixed(1) : '—') + ' / ' + (stp.pctB !== null ? stp.pctB.toFixed(2) : '—'), s: stp.bollLabel + ' · ' + stp.macdCross },
       { l: '5D量比 / 财报前形态', v: stp.vr !== null ? stp.vr.toFixed(2) + 'x' : '—', s: stp.volLabel + ' · ' + stp.candlePat },
+      { l: 'v4.6 绩前量价模型（波动 / 方向）', v: r.ernPre ? ('波动 ' + r.ernPre.volLabel.slice(0, 2) + ' (±' + r.ernPre.avgAbs5d.toFixed(1) + '%) · 方向 ' + r.ernPre.dirLabel.slice(0, 2)) : '模型加载中…', s: r.ernPre ? ('≥8%大波动概率 ' + r.ernPre.big8Prob.toFixed(0) + '% · OOS波动IC +0.371 / T+1方向IC +0.070' + (r.ernPre.alert ? ' · ' + r.ernPre.alert.tag : '')) : '纯 PIT 绩前量价双子模型', col: r.ernPre ? (r.ernPre.volQ >= 5 ? '#d97706' : (r.ernPre.dirTone === 'bull' ? ud.up : (r.ernPre.dirTone === 'bear' ? ud.dn : ''))) : '' },
       { l: '当季 EPS 同比 / 20D漂移', v: state.revealed ? fmtSgn(r.yoy) : '🔒 揭晓后公布', s: state.revealed ? ('绩后 20D PEAD 漂移 ' + fmtSgn(r.r20dFwd)) : '下注前未知业绩结果' }
     ];
     document.getElementById('clueGrid').innerHTML = clues.map(function (c) {
@@ -145,7 +148,7 @@
       logic: [
         '<b>预期差 &gt; 绝对业绩</b>：财报前 60D 已涨跌 ' + fmtSgn(r.r3mPre) + '、前 5 日抢跑 ' + fmtSgn(r.r1wPre) + '（BOLL %B=' + (stp.pctB !== null ? stp.pctB.toFixed(2) : '—') + '、Wilder RSI=' + (stp.rsi0 || '—') + '）。提前大涨透支预期时，业绩只要不够惊艳就极易触发兑现砸盘。',
         '<b>公告后 PEAD 盈余漂移识别</b>：与其赌财报前未知开奖（接近抛硬币），机构更看重公告日 T+1 是否出现「放量跳空缺口（本次次日跳空 ' + fmtSgn(r.gap1) + '，5D量比 ' + (r.vrPost1 || '—') + 'x）且 3 日不补缺」，顺势赚后续 20D 漂移（本次 20D ' + fmtSgn(r.r20dFwd) + '）。',
-        '<b>±1σ 波动走廊边界</b>：橙色虚线基于财报前严格 PIT 20D 实现波动率（' + r.rv20 + '%）推算，避免引入未来隐含波动率；只有真实波动突破走廊才构成机构级重定价事件。'
+        '<b>±1σ 波动走廊边界</b>：橙色虚线基于财报前严格 PIT 20D 实现波动率（' + r.rv20 + '%）推算，避免引入未来隐含波动率；只有真实波动突破走廊才构成机构级重定价事件。' + (r.ernPre ? ('<br><b>v4.6 业绩前量价双子模型实证</b>：本局 T0 波动模型判定 <b>' + r.ernPre.volLabel + '</b>（预期5日均幅 ±' + r.ernPre.avgAbs5d.toFixed(1) + '%、≥8%大波动概率 ' + r.ernPre.big8Prob.toFixed(0) + '%，驱动：' + (r.ernPre.volDrivers || '均衡') + '），实际 5D 波动 <b>' + Math.abs(r.r5dFwd).toFixed(1) + '%</b>；T+1 方向模型判定 <b>' + r.ernPre.dirLabel + '</b>（OOS 胜率 ' + r.ernPre.win1d.toFixed(1) + '%，驱动：' + (r.ernPre.dirDrivers || '均衡') + '）。') : '')
       ],
       empirical: WBCoach.EMPIRICAL.ern_pead,
       showBase60: false
@@ -178,30 +181,36 @@
       getSetup: function () { return state.round ? state.round.setup : null; }
     });
     window.addEventListener('desk-theme-change', renderRound);
+    window.addEventListener('wbcoach-models-ready', renderRound);
     window.addEventListener('desk-updown-change', renderRound);
     window.addEventListener('wbgame-account-change', renderStats);
 
     Promise.all([
       WBGame.fetchAllDaily(),
       WBGame.fetchToolsJSON('ern/data/ern_US.json'),
-      WBGame.fetchToolsJSON('ern/data/ern_HK.json')
+      WBGame.fetchToolsJSON('ern/data/ern_HK.json'),
+      WBGame.fetchToolsJSON('ern/data/ern_A.json').catch(function () { return {}; })
     ]).then(function (res) {
-      var daily = res[0], eUS = res[1], eHK = res[2];
+      var daily = res[0], eUS = res[1], eHK = res[2], eA = res[3] || {};
       state.stocks = daily.stocks || {};
       var ernMap = {};
       Object.keys(eUS).forEach(function (k) { ernMap[k] = eUS[k]; });
       Object.keys(eHK).forEach(function (k) { ernMap[k] = eHK[k]; });
+      Object.keys(eA).forEach(function (k) { ernMap[k] = eA[k]; });
 
       var evs = [];
       (daily.index.items || []).forEach(function (it) {
         var st = state.stocks[it.c];
         var rows = ernMap[it.c];
         if (!st || !rows) return;
-        rows.forEach(function (r) {
-          if (!r || !r.d) return;
+        var sorted = rows.filter(function (r) { return r && r.d; }).slice().sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+        var prevAbs5 = [];
+        sorted.forEach(function (r) {
           var t0 = findDateIdx(st.d, r.d);
           if (t0 >= PRE + 10 && t0 + FWD < st.d.length - 1) {
-            evs.push({ c: it.c, n: it.n, m: it.m, s: it.s, t0: t0, d: r.d, p: r.p, yoy: r.yoy });
+            var histMean = prevAbs5.length ? (prevAbs5.slice(-4).reduce(function (a, b) { return a + b; }, 0) / Math.min(4, prevAbs5.length)) : null;
+            evs.push({ c: it.c, n: it.n, m: it.m, s: it.s, t0: t0, d: r.d, p: r.p, yoy: r.yoy, histErnMove: histMean });
+            if (st.c[t0] > 0) prevAbs5.push(Math.abs((st.c[t0 + 5] / st.c[t0] - 1) * 100));
           }
         });
       });
