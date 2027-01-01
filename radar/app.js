@@ -1680,7 +1680,7 @@
       state.intraSessions = cached.intraSessions || null;
       state.dailyScrubIdx = state.dailyBars ? (state.dailyBars.c.length - 1) : null;
       state.scrubIdx = state.intraSess ? (state.intraSess.t.length - 1) : null;
-      if (state.dailyBars) updateDailyScrubAndRedraw();
+      if (state.dailyBars) { updateDailyScrubAndRedraw(); renderEarningsSection(); }
       if (state.intraSess) updateScrubAndRedraw();
       else { state.lastIntraEval = null; renderResonanceBanner(); }
       return;
@@ -1708,6 +1708,7 @@
         state.dailyScrubIdx = dBars ? (dBars.c.length - 1) : null;
         if (dBars) {
           updateDailyScrubAndRedraw();
+          renderEarningsSection();
         } else {
           state.lastDailyEval = null;
           document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
@@ -1755,6 +1756,370 @@
       console.error('[Radar] Intraday fetch error:', err);
       document.getElementById('intraSignalPanel').innerHTML = '日内分时拉取异常，请点击「刷新」重试。';
       try { renderResonanceBanner(); } catch (e2) {}
+    });
+  }
+
+
+  // ====== CHART 3: REAL-TIME NEXT-QUARTER EARNINGS FORECAST (v4.9.1 5-PILLAR STRICT PIT) ======
+  var ERN_CACHE = { ern: {}, eeo: {}, si: {}, fa: {}, ovdv: {}, ivMeta: null, ivDates: [], ivArr: null, ivPromise: null };
+
+  function shiftISO(iso, deltaDays) {
+    var d = new Date(iso + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + deltaDays);
+    return d.toISOString().slice(0, 10);
+  }
+  function addBizDays(iso, nBiz) {
+    var d = new Date(iso + 'T00:00:00Z'), added = 0;
+    while (added < nBiz) {
+      d.setUTCDate(d.getUTCDate() + 1);
+      var wd = d.getUTCDay();
+      if (wd !== 0 && wd !== 6) added++;
+    }
+    return d.toISOString().slice(0, 10);
+  }
+  function qKeyStr(s) {
+    var m = String(s || '').replace(':', '-').split('-Q');
+    return (m.length === 2 && !isNaN(m[0]) && !isNaN(m[1][0])) ? (Number(m[0]) * 10 + Number(m[1][0])) : 0;
+  }
+  function qEndPlus60(qk) {
+    var yr = Math.floor(qk / 10), q = qk % 10;
+    var md = q === 1 ? '-03-31' : (q === 2 ? '-06-30' : (q === 3 ? '-09-30' : '-12-31'));
+    return shiftISO(yr + md, 60);
+  }
+  function ensureMarketErnData(mkt) {
+    var mk = (mkt === 'US' || mkt === 'HK' || mkt === 'A') ? mkt : 'US';
+    var base = 'https://kaizhu2.github.io/tools/';
+    function getJ(rel, store, key) {
+      if (store[key]) return Promise.resolve(store[key]);
+      return WBFetch.fetchJSON(base + rel).then(function (d) { store[key] = d || {}; return store[key]; }).catch(function () { store[key] = {}; return {}; });
+    }
+    if (!ERN_CACHE.ivPromise) {
+      ERN_CACHE.ivPromise = Promise.all([
+        WBFetch.fetchJSON(base + 'hvg/data/hvg_iv_meta.json').catch(function () { return null; }),
+        WBFetch.fetchJSON(base + 'hs/data/hs_meta.json').catch(function () { return null; }),
+        (typeof fetch === 'function' ? fetch(base + 'hvg/data/hvg_iv.bin').then(function (r) { return r.ok ? r.arrayBuffer() : null; }).catch(function () { return null; }) : Promise.resolve(null))
+      ]).then(function (arr) {
+        ERN_CACHE.ivMeta = arr[0] || null;
+        ERN_CACHE.ivDates = (arr[1] && arr[1].dates) ? arr[1].dates : [];
+        ERN_CACHE.ivArr = arr[2] ? new Float32Array(arr[2]) : null;
+      });
+    }
+    var ps = [
+      getJ('ern/data/ern_' + mk + '.json', ERN_CACHE.ern, mk),
+      getJ('eeo/data/eeo_' + mk + '.json', ERN_CACHE.eeo, mk),
+      getJ('si/data/si_hist_' + mk + '.json', ERN_CACHE.si, mk),
+      getJ('fa/data/fa_' + mk + '.json', ERN_CACHE.fa, mk),
+      mk !== 'A' ? getJ('ovdv/data/ovdv_hist_' + mk + '.json', ERN_CACHE.ovdv, mk) : Promise.resolve({}),
+      ERN_CACHE.ivPromise
+    ];
+    return Promise.all(ps);
+  }
+
+  function estimateNextEarningsDate(ernRows, lastDt) {
+    if (!ernRows || !ernRows.length) {
+      return { date: addBizDays(lastDt, 32), label: '预估下季财报窗口', isEst: true, nextPeriod: '下季财报', recent: [] };
+    }
+    var sorted = ernRows.filter(function (r) { return r && r.d; }).slice().sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+    // If there is already a scheduled future date > lastDt
+    for (var i = 0; i < sorted.length; i++) {
+      if (sorted[i].d > lastDt) {
+        return { date: sorted[i].d, label: (sorted[i].p || '下季财报') + ' 预定日', isEst: false, nextPeriod: sorted[i].p || '下季财报', recent: sorted.filter(function (x) { return x.d <= lastDt; }).slice(-4) };
+      }
+    }
+    var past = sorted.filter(function (x) { return x.d <= lastDt; });
+    var latest = past[past.length - 1];
+    var latestQ = latest ? qKeyStr(latest.p) : 0;
+    var nextQ = latestQ ? ((latestQ % 10 === 4) ? ((Math.floor(latestQ / 10) + 1) * 10 + 1) : (latestQ + 1)) : 0;
+    var nextPeriod = nextQ ? (Math.floor(nextQ / 10) + ':Q' + (nextQ % 10)) : '下季财报';
+    // Match same fiscal quarter 1 year prior (+365d)
+    var estDt = null;
+    if (nextQ) {
+      var prevYrQ = nextQ - 10;
+      for (var j = past.length - 1; j >= 0; j--) {
+        if (qKeyStr(past[j].p) === prevYrQ) {
+          estDt = shiftISO(past[j].d, 365);
+          break;
+        }
+      }
+    }
+    if (!estDt && latest) estDt = shiftISO(latest.d, 91);
+    while (estDt && estDt <= lastDt) estDt = shiftISO(estDt, 91);
+    // Roll weekend to Monday
+    if (estDt) {
+      var wd = new Date(estDt + 'T00:00:00Z').getUTCDay();
+      if (wd === 6) estDt = shiftISO(estDt, 2);
+      else if (wd === 0) estDt = shiftISO(estDt, 1);
+    }
+    return { date: estDt || addBizDays(lastDt, 32), label: nextPeriod + ' 预计发布日', isEst: true, nextPeriod: nextPeriod, recent: past.slice(-4) };
+  }
+
+  function buildRadarErnOpts(sym, dBars, ernRows) {
+    var mk = sym.mkt || 'US', code = sym.code;
+    var lastDt = dBars.d[dBars.d.length - 1];
+    // 1. Historical realized |5D| earnings move (strictly prior)
+    var pastErns = (ernRows || []).filter(function (r) { return r && r.d && r.d <= lastDt && r.r1w !== null && r.r1w !== undefined && isFinite(r.r1w); }).sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+    var recent4 = pastErns.slice(-4);
+    var histErnMove = recent4.length ? (recent4.reduce(function (s, r) { return s + Math.abs(Number(r.r1w)); }, 0) / recent4.length) : null;
+    var lagR1w = recent4.length ? Number(recent4[recent4.length - 1].r1w) : null;
+
+    // 2. PIT Options IV30 (strict d < lastDt)
+    var iv30 = null, ivChg4w = null, ivPct1y = null;
+    var ivRec = ERN_CACHE.ivMeta && ERN_CACHE.ivMeta.by_code && ERN_CACHE.ivMeta.by_code[code];
+    if (ivRec && ERN_CACHE.ivArr && ERN_CACHE.ivDates.length) {
+      var nD = ERN_CACHE.ivMeta.n_dates || ERN_CACHE.ivDates.length, off = ivRec.i * nD, ii = -1;
+      for (var j = 0; j < ERN_CACHE.ivDates.length; j++) { if (ERN_CACHE.ivDates[j] < lastDt) ii = j; else break; }
+      var cur = ii;
+      while (cur >= Math.max(0, ii - 2) && !(isFinite(ERN_CACHE.ivArr[off + cur]) && ERN_CACHE.ivArr[off + cur] > 0)) cur--;
+      if (cur >= Math.max(0, ii - 2) && isFinite(ERN_CACHE.ivArr[off + cur]) && ERN_CACHE.ivArr[off + cur] > 0) {
+        iv30 = ERN_CACHE.ivArr[off + cur];
+        if (cur >= 4 && isFinite(ERN_CACHE.ivArr[off + cur - 4]) && ERN_CACHE.ivArr[off + cur - 4] > 0) ivChg4w = iv30 - ERN_CACHE.ivArr[off + cur - 4];
+        var w52 = [];
+        for (var k = Math.max(0, cur - 51); k <= cur; k++) { var vx = ERN_CACHE.ivArr[off + k]; if (isFinite(vx) && vx > 0) w52.push(vx); }
+        if (w52.length >= 12) ivPct1y = w52.filter(function (x) { return x <= iv30; }).length / w52.length * 100;
+      }
+    }
+
+    // 3. PIT EEO Consensus (strict ym < lastDt[:7])
+    var tpUpside = null, tpRev1m = null, buyRat = null, fwdPe = null;
+    var eRec = ERN_CACHE.eeo[mk] && ERN_CACHE.eeo[mk][code];
+    if (eRec && eRec.ym) {
+      var ym0 = lastDt.slice(0, 7), ei = -1;
+      for (var ie = 0; ie < eRec.ym.length; ie++) { if (eRec.ym[ie] < ym0) ei = ie; else break; }
+      if (ei >= 1) {
+        var ge = function (k, jj) { var a = eRec[k]; return (a && jj >= 0 && jj < a.length && a[jj] !== null && isFinite(a[jj])) ? Number(a[jj]) : null; };
+        var tp0 = ge('tp', ei), tp1 = ge('tp', ei - 1), px0 = ge('px', ei), b0 = ge('buy', ei), s0 = ge('sell', ei), pe0 = ge('pe', ei);
+        if (tp0 !== null && px0 > 0) tpUpside = (tp0 / px0 - 1) * 100;
+        if (tp0 !== null && tp1 > 0) tpRev1m = (tp0 / tp1 - 1) * 100;
+        if (b0 !== null && s0 !== null) buyRat = b0 / Math.max(1, b0 + s0);
+        if (pe0 !== null && pe0 > 0) fwdPe = pe0;
+      }
+    }
+
+    // 4. PIT OVDV 5Y Skew/PCR (strict d < lastDt)
+    var optSk = null, optPcr = null, optPcrChg1m = null;
+    var oRec = ERN_CACHE.ovdv[mk] && ERN_CACHE.ovdv[mk][code];
+    if (oRec && oRec.d) {
+      var oi = -1;
+      for (var io = 0; io < oRec.d.length; io++) { if (oRec.d[io] < lastDt) oi = io; else break; }
+      if (oi >= 1) {
+        var go = function (k, jj) { var a = oRec[k]; return (a && jj >= 0 && jj < a.length && a[jj] !== null && isFinite(a[jj])) ? Number(a[jj]) : null; };
+        optSk = go('sk', oi); optPcr = go('pcr', oi);
+        var p1 = go('pcr', oi - 1);
+        if (optPcr !== null && p1 !== null) optPcrChg1m = optPcr - p1;
+      }
+    }
+
+    // 5. PIT SI (strict real-world disclosure lag: US -12d, HK -8d, A -2d)
+    var siPct = null, rzPct = null;
+    var sRec = ERN_CACHE.si[mk] && ERN_CACHE.si[mk][code];
+    if (sRec && sRec.d) {
+      var lagD = mk === 'US' ? -12 : (mk === 'HK' ? -8 : -2);
+      var cut = shiftISO(lastDt, lagD), sii = -1;
+      for (var is = 0; is < sRec.d.length; is++) { if (sRec.d[is] <= cut) sii = is; else break; }
+      if (sii >= 0) {
+        if (sRec.si && sRec.si[sii] !== null && isFinite(sRec.si[sii])) siPct = Number(sRec.si[sii]);
+        if (sRec.rz && sRec.rz[sii] !== null && isFinite(sRec.rz[sii])) rzPct = Number(sRec.rz[sii]);
+      }
+    }
+
+    // 6. PIT FA ROE QoQ (strict qEnd + 60d <= lastDt)
+    var roeChg = null;
+    var fRec = ERN_CACHE.fa[mk] && ERN_CACHE.fa[mk][code];
+    if (fRec && fRec.q && fRec.roe) {
+      var fi = -1;
+      for (var iq = 0; iq < fRec.q.length; iq++) {
+        var qk = qKeyStr(fRec.q[iq]);
+        if (qk && qEndPlus60(qk) <= lastDt) fi = iq;
+      }
+      if (fi >= 1 && fRec.roe[fi] !== null && fRec.roe[fi - 1] !== null && isFinite(fRec.roe[fi]) && isFinite(fRec.roe[fi - 1])) {
+        roeChg = Number(fRec.roe[fi]) - Number(fRec.roe[fi - 1]);
+      }
+    }
+
+    return {
+      market: mk, histErnMove: histErnMove, lagR1w: lagR1w,
+      iv30: iv30, ivChg4w: ivChg4w, ivPct1y: ivPct1y,
+      tpUpside: tpUpside, tpRev1m: tpRev1m, buyRat: buyRat, fwdPe: fwdPe,
+      optSk: optSk, optPcr: optPcr, optPcrChg1m: optPcrChg1m,
+      roeChg: roeChg, siPct: siPct, rzPct: rzPct
+    };
+  }
+
+  function renderEarningsSection() {
+    var dBars = state.dailyBars, sym = state.sym;
+    var panel = document.getElementById('ernSignalPanel');
+    var cdEl = document.getElementById('ernCountdown');
+    var titleEl = document.getElementById('ernTitle');
+    if (!panel || !dBars || !sym || !dBars.c || dBars.c.length < 65) return;
+
+    var mySymCode = sym.code;
+    ensureMarketErnData(sym.mkt).then(function () {
+      if (!state.sym || state.sym.code !== mySymCode || !state.dailyBars) return;
+      var db = state.dailyBars;
+      var ohlc = db.c.map(function (cl, i) { return [db.o[i], cl, db.l[i], db.h[i]]; });
+      var t0Idx = ohlc.length - 1;
+      var lastDt = db.d[t0Idx], lastPx = db.c[t0Idx];
+      var ernRows = (ERN_CACHE.ern[sym.mkt] && ERN_CACHE.ern[sym.mkt][sym.code]) || [];
+      var nextInfo = estimateNextEarningsDate(ernRows, lastDt);
+      var ernOpts = buildRadarErnOpts(sym, db, ernRows);
+      var ev = (window.WBCoach && WBCoach.evaluateEarningsPre) ? WBCoach.evaluateEarningsPre(ohlc, db.v, t0Idx, ernOpts) : null;
+      if (!ev) {
+        panel.innerHTML = '财报模型尚未就绪，请稍后刷新。';
+        return;
+      }
+
+      // Compute calendar days to expected earnings release
+      var dDiff = Math.max(1, Math.round((new Date(nextInfo.date + 'T00:00:00Z') - new Date(lastDt + 'T00:00:00Z')) / 86400000));
+      if (cdEl) cdEl.textContent = nextInfo.label + '：' + nextInfo.date + '（约 ' + dDiff + ' 天后）';
+      if (titleEl) titleEl.textContent = '三、' + sym.name + ' (' + sym.code + ') 下季财报实时预判（T+1 / T+5 涨跌概率 · 虚线=预计业绩日）';
+
+      // Build Chart 3: Last 55 trading days close + dashed vertical line at expected earnings date + T+1 / T+5 projection & ±1σ/v4.9 volatility cone
+      var winN = Math.min(55, ohlc.length);
+      var histDts = db.d.slice(ohlc.length - winN);
+      var histC = db.c.slice(ohlc.length - winN);
+      var gapSlots = Math.min(10, Math.max(2, Math.round(dDiff * 5 / 7 / 3)));
+      var xLbls = histDts.map(function (d) { return d.slice(5); });
+      var histSeries = histC.slice();
+      for (var g = 1; g < gapSlots; g++) {
+        xLbls.push('');
+        histSeries.push(null);
+      }
+      var ernXIdx = xLbls.length;
+      xLbls.push('📅 ' + nextInfo.date.slice(5) + '\n预计财报');
+      histSeries.push(null);
+      var t1XIdx = xLbls.length;
+      xLbls.push('绩后 T+1');
+      histSeries.push(null);
+      var t5XIdx = xLbls.length;
+      xLbls.push('绩后 T+5');
+      histSeries.push(null);
+
+      // Expected price path & volatility cone from lastPx -> ernDate -> T+1 -> T+5
+      var p1Px = +(lastPx * (1 + ev.avg1d / 100)).toFixed(2);
+      var p5Px = +(lastPx * (1 + ev.avg5d / 100)).toFixed(2);
+      var hi1Px = +(lastPx * (1 + ev.avgAbs1d / 100)).toFixed(2);
+      var lo1Px = +(lastPx * (1 - ev.avgAbs1d / 100)).toFixed(2);
+      var hi5Px = +(lastPx * (1 + ev.avgAbs5d / 100)).toFixed(2);
+      var lo5Px = +(lastPx * (1 - ev.avgAbs5d / 100)).toFixed(2);
+
+      var projMid = new Array(xLbls.length).fill(null);
+      var coneHi = new Array(xLbls.length).fill(null);
+      var coneLo = new Array(xLbls.length).fill(null);
+      projMid[winN - 1] = lastPx;
+      projMid[ernXIdx] = lastPx;
+      projMid[t1XIdx] = p1Px;
+      projMid[t5XIdx] = p5Px;
+      coneHi[ernXIdx] = lastPx; coneLo[ernXIdx] = lastPx;
+      coneHi[t1XIdx] = hi1Px; coneLo[t1XIdx] = lo1Px;
+      coneHi[t5XIdx] = hi5Px; coneLo[t5XIdx] = lo5Px;
+
+      var ud = upDownColors();
+      var col1 = ev.win1d >= 52 ? ud.up : (ev.win1d <= 46 ? ud.dn : '#3b82f6');
+      var col5 = ev.win5d >= 52 ? ud.up : (ev.win5d <= 46 ? ud.dn : '#3b82f6');
+
+      var ch = getChart('chartEarnings');
+      if (ch) {
+        var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        var ink = dark ? '#cbd5e1' : '#334155', gridC = dark ? 'rgba(148,163,184,.14)' : 'rgba(15,23,42,.08)';
+        var opt = {
+          animation: false,
+          tooltip: {
+            trigger: 'axis',
+            formatter: function (ps) {
+              if (!ps || !ps.length) return '';
+              var idx = ps[0].dataIndex;
+              if (idx < winN) return '<b>' + histDts[idx] + '</b><br/>收盘价：<b>' + histC[idx] + '</b>';
+              if (idx === ernXIdx) return '<b>预计业绩发布日：' + nextInfo.date + '</b><br/>' + nextInfo.label + '（约 ' + dDiff + ' 天后）';
+              if (idx === t1XIdx) return '<b>绩后 T+1 预判 (' + ev.dirLabel + ')</b><br/>上涨概率：<b>' + ev.win1d.toFixed(1) + '%</b> · 期望均值：<b>' + (ev.avg1d >= 0 ? '+' : '') + ev.avg1d.toFixed(2) + '%</b><br/>预期波动区间：' + lo1Px + ' ~ ' + hi1Px + ' (±' + ev.avgAbs1d.toFixed(1) + '%)';
+              if (idx === t5XIdx) return '<b>绩后 T+5 预判 (' + ev.dir5Label + ')</b><br/>上涨概率：<b>' + ev.win5d.toFixed(1) + '%</b> · 期望均值：<b>' + (ev.avg5d >= 0 ? '+' : '') + ev.avg5d.toFixed(2) + '%</b><br/>预期 5D 波动走廊：' + lo5Px + ' ~ ' + hi5Px + ' (±' + ev.avgAbs5d.toFixed(1) + '% · ≥8%大波动概率 ' + ev.big8Prob.toFixed(0) + '%)';
+              return '距预计财报日过渡区间';
+            }
+          },
+          legend: { top: 4, left: 10, textStyle: { color: ink, fontSize: 11 }, data: ['近60D实际收盘', '绩后期望路径(T+1/T+5)', 'v4.9 预期波动上沿', 'v4.9 预期波动下沿'] },
+          grid: { left: 58, right: 28, top: 44, bottom: 42 },
+          xAxis: { type: 'category', data: xLbls, axisLabel: { color: ink, fontSize: 10.5, interval: 'auto' }, axisLine: { lineStyle: { color: gridC } } },
+          yAxis: { type: 'value', scale: true, axisLabel: { color: ink, fontSize: 10.5 }, splitLine: { lineStyle: { color: gridC } } },
+          series: [
+            {
+              name: '近60D实际收盘', type: 'line', data: histSeries, showSymbol: false,
+              lineStyle: { width: 2.2, color: '#2b5f8a' },
+              areaStyle: { color: 'rgba(43,95,138,0.08)' },
+              markLine: {
+                silent: false, symbol: 'none',
+                data: [{
+                  xAxis: ernXIdx,
+                  lineStyle: { type: 'dashed', color: '#d97706', width: 2.2 },
+                  label: {
+                    show: true, position: 'insideEndTop',
+                    formatter: '预计业绩发布日 ' + nextInfo.date + ' (约' + dDiff + '天后)',
+                    color: '#d97706', fontWeight: 800, fontSize: 11,
+                    backgroundColor: dark ? 'rgba(15,23,42,.85)' : 'rgba(255,251,235,.92)',
+                    padding: [3, 7], borderRadius: 4, borderColor: 'rgba(217,119,6,.45)', borderWidth: 1
+                  }
+                }]
+              }
+            },
+            {
+              name: '绩后期望路径(T+1/T+5)', type: 'line', data: projMid, connectNulls: true,
+              symbol: 'circle', symbolSize: 8,
+              lineStyle: { type: 'dashed', width: 2, color: col1 },
+              itemStyle: { color: col1 },
+              markPoint: {
+                symbol: 'pin', symbolSize: 44,
+                data: [
+                  { name: 'T+1', coord: [t1XIdx, p1Px], value: 'T+1\n' + ev.win1d.toFixed(0) + '%涨', itemStyle: { color: col1 }, label: { fontSize: 9.5, fontWeight: 800 } },
+                  { name: 'T+5', coord: [t5XIdx, p5Px], value: 'T+5\n' + ev.win5d.toFixed(0) + '%涨', itemStyle: { color: col5 }, label: { fontSize: 9.5, fontWeight: 800 } }
+                ]
+              }
+            },
+            { name: 'v4.9 预期波动上沿', type: 'line', data: coneHi, connectNulls: true, symbol: 'none', lineStyle: { type: 'dotted', width: 1.6, color: '#d97706' } },
+            { name: 'v4.9 预期波动下沿', type: 'line', data: coneLo, connectNulls: true, symbol: 'none', lineStyle: { type: 'dotted', width: 1.6, color: '#d97706' } }
+          ]
+        };
+        ch.setOption(opt, true);
+      }
+
+      // Render Panel 3 (v4.9.1 5-Pillar Attribution & Recent Earnings Track Record)
+      var tierCls = 'tier-q' + ev.dirQ;
+      var sgn = function (v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : ((v >= 0 ? '+' : '') + v.toFixed(2) + '%'); };
+      var recentHtml = nextInfo.recent.length
+        ? nextInfo.recent.slice().reverse().map(function (rr) {
+            var r1w = (rr.r1w !== null && rr.r1w !== undefined && isFinite(rr.r1w)) ? Number(rr.r1w) : null;
+            var rc = r1w === null ? 'var(--ink2)' : (r1w >= 0 ? ud.up : ud.dn);
+            return '<div class="combo-chip"><span><b>' + (rr.p || rr.d) + '</b> (' + rr.d + ') · EPS同比 ' + (rr.yoy !== null && rr.yoy !== undefined ? ((rr.yoy >= 0 ? '+' : '') + Number(rr.yoy).toFixed(1) + '%') : '—') + '</span><span style="font-weight:800;color:' + rc + '">绩后1W ' + (r1w !== null ? ((r1w >= 0 ? '+' : '') + r1w.toFixed(1) + '%') : '—') + '</span></div>';
+          }).join('')
+        : '<div class="combo-chip"><span>暂无该标的历史季报记录，模型已按纯量价 + 波动结构实时打分。</span></div>';
+
+      var alertHtml = ev.alert
+        ? '<div class="combo-chip ' + (ev.alert.tone === 'bull' ? 'sniper-bull' : 'sniper-bear') + '"><span style="font-weight:800">' + ev.alert.tag + '</span><span>' + ev.alert.desc + '</span></div>'
+        : '<div class="combo-chip"><span><b>当前财报前形态常规</b> · 未触发极端拥挤/暴动雷区标签</span><span>可结合 T+1 / T+5 概率控制仓位</span></div>';
+
+      panel.innerHTML =
+        '<div class="sig-top">' +
+          '<span class="tier-badge ' + tierCls + '">v4.9.1 财报预判 · T+1 ' + ev.dirLabel + '</span>' +
+          '<span class="tier-badge tier-q' + (6 - ev.volQ) + '">波动 ' + ev.volLabel + '</span>' +
+          '<div class="prob-kpis">' +
+            '<div class="pk"><div class="pkl">绩后 T+1 上涨概率</div><div class="pkv" style="color:' + col1 + '">' + ev.win1d.toFixed(1) + '% <span style="font-size:11px;font-weight:600">(' + sgn(ev.avg1d) + ')</span></div></div>' +
+            '<div class="pk"><div class="pkl">绩后 T+5 上涨概率</div><div class="pkv" style="color:' + col5 + '">' + ev.win5d.toFixed(1) + '% <span style="font-size:11px;font-weight:600">(' + sgn(ev.avg5d) + ')</span></div></div>' +
+            '<div class="pk"><div class="pkl">预期 5D 波动幅度</div><div class="pkv" style="color:#d97706">±' + ev.avgAbs5d.toFixed(1) + '% <span style="font-size:11px;font-weight:600">(≥8%概率 ' + ev.big8Prob.toFixed(0) + '%)</span></div></div>' +
+            '<div class="pk"><div class="pkl">预计业绩发布日</div><div class="pkv">' + nextInfo.date + '</div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="sig-grid">' +
+          '<div class="sig-box"><h4><span>五维严格 PIT 因子体检（含真实披露延迟）</span><span style="font-weight:600;color:var(--ink3)">OOS T+1 +0.122 / 波动 +0.384</span></h4>' +
+            '<div class="plan-grid">' +
+              '<div class="plan-cell"><div class="pl">期权隐波与曲面 (d &lt; T0)</div><div class="pv">' + (ev.hasIv ? ('IV30 ' + ev.iv30 + '% · VRP ' + (ev.vrp >= 0 ? '+' : '') + ev.vrp + '%') : ('RV5/20 ' + ev.rv5_20 + 'x')) + '</div><div class="ps">' + (ev.hasIv ? ('1Y分位 ' + (ev.ivPct1y !== null ? ev.ivPct1y + '%' : '—') + (ev.optSk !== null ? ' · Skew ' + ev.optSk + '%' : '') + (ev.optPcr !== null ? ' · PCR ' + ev.optPcr : '')) : '无期权市场自动以波动期限结构锚定') + '</div></div>' +
+              '<div class="plan-cell"><div class="pl">卖方一致预期 (PIT上月末)</div><div class="pv">' + (ev.hasEeo ? ('目标价空间 ' + (ev.tpUpside !== null ? ((ev.tpUpside >= 0 ? '+' : '') + ev.tpUpside + '%') : '—')) : '无月度覆盖') + '</div><div class="ps">' + (ev.hasEeo ? ('1M目标价 ' + (ev.tpRev1m !== null ? ((ev.tpRev1m >= 0 ? '+' : '') + ev.tpRev1m + '%') : '—') + ' · 买入 ' + (ev.buyRat !== null ? ev.buyRat + '%' : '—') + ' · PE ' + (ev.fwdPe !== null ? ev.fwdPe + 'x' : '—')) : '按中性预期锚定') + '</div></div>' +
+              '<div class="plan-cell"><div class="pl">基本面与做空/两融 (含披露延迟)</div><div class="pv">ROE环比 ' + (ev.roeChg !== null ? ((ev.roeChg >= 0 ? '+' : '') + ev.roeChg + 'pt') : '—') + '</div><div class="ps">' + (ev.siPct !== null ? ('做空占比 ' + ev.siPct + '% (滞后' + (sym.mkt === 'US' ? '12d' : '8d') + ')') : (ev.rzPct !== null ? ('A股融资 ' + ev.rzPct + '% (T+1)') : '无做空/融资覆盖')) + '</div></div>' +
+              '<div class="plan-cell"><div class="pl">核心驱动因子</div><div class="pv" style="font-size:12px">T+1: ' + (ev.dirDrivers || '均衡') + '</div><div class="ps">波动: ' + (ev.volDrivers || '均衡') + '</div></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="sig-box"><h4><span>实战预警 &amp; 近 4 季真实财报后反应</span><span style="font-weight:600;color:var(--ink3)">' + nextInfo.nextPeriod + '</span></h4>' +
+            alertHtml + recentHtml +
+          '</div>' +
+        '</div>';
+    }).catch(function () {
+      if (panel) panel.innerHTML = '财报扩展数据加载超时，请点击「刷新实盘」重试。';
     });
   }
 
@@ -1862,8 +2227,8 @@
       updateScrubAndRedraw();
     };
 
-    window.addEventListener('wb-theme-change', function () { renderDailyChart(); renderIntradayChart(); });
-    window.addEventListener('wb-color-change', function () { renderResonanceBanner(); renderDailyChart(); renderIntradayChart(); renderDailySignalPanel(); renderIntradaySignalPanel(); });
+    window.addEventListener('wb-theme-change', function () { renderDailyChart(); renderIntradayChart(); renderEarningsSection(); });
+    window.addEventListener('wb-color-change', function () { renderResonanceBanner(); renderDailyChart(); renderIntradayChart(); renderDailySignalPanel(); renderIntradaySignalPanel(); renderEarningsSection(); });
   }
 
   function init() {

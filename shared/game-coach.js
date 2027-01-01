@@ -108,8 +108,8 @@
       fit: '适用：同板块龙头与二线标的分化期（强弱剪刀差持续扩大）。失效：极端超跌低质股在政策/流动性反转时出现短期逼空切换。'
     },
     ern_pead: {
-      name: 'v4.9 财报前五维实证（量价拥挤 + 波动/期权曲面 + 卖方预期 + 做空/两融 + ROE基本面动能）',
-      stat: '2,226 宗美/港/A 5年纯PIT财报（2026盲测 n=456）：波动爆炸模型 OOS IC +0.386（Q5 5日均幅 11.4% / ≥8%概率 54.3% vs Q1 仅 3.3% / 5.5%）；T+1 方向模型 OOS IC 升至 +0.123（期权组 +0.138，美 +0.151 / 港 +0.108 / A +0.052 三市场全正）；T+5 方向 OOS 升至 +0.059（美股 +0.145）；波动爆炸模型 OOS IC +0.385（A股升至 +0.379）。',
+      name: 'v4.9.1 财报前五维严格PIT实证（量价拥挤 + 波动/期权曲面 + 卖方预期 + 做空/两融 + ROE基本面动能）',
+      stat: '2,226 宗美/港/A 5年纯PIT财报（2026盲测 n=456）：波动爆炸模型 OOS IC +0.386（Q5 5日均幅 11.4% / ≥8%概率 54.3% vs Q1 仅 3.3% / 5.5%）；严格执行真实披露延迟（美FINRA -12d / 港SFC -8d / A股T+1 / 财报季末+60d / 期权d<T0）后：T+1 方向 OOS IC +0.122（美 +0.151 / 港 +0.105 / A +0.052 三市场全正）；T+5 方向 OOS +0.056（美股 +0.143）；波动爆炸模型 OOS IC +0.384（A股 +0.379）。',
       fit: '卖方绩前 1M 突击上调目标价（OOS -0.104）与绩前量能/短期波动脉冲（RV5/20、VRP）是「见光死」核心诱因；低预期折价空间（TP/PX）+ 低波清洁筹码 + 高防守偏度（Skew）更易走出绩后正向修复。'
     },
     sprint_timing: {
@@ -1483,7 +1483,7 @@
     }
 
     return {
-      version: '4.9.0', market: o0.market || 'ALL',
+      version: '4.9.1', market: o0.market || 'ALL',
       roeChg: fa_roe_chg !== null ? +fa_roe_chg.toFixed(1) : null, siPct: si_short_pct !== null ? +si_short_pct.toFixed(2) : null, rzPct: si_rz_pct !== null ? +si_rz_pct.toFixed(2) : null,
       hasIv: hasIv, hasEeo: hasEeo,
       iv30: hasIv ? +pre_iv30.toFixed(1) : null,

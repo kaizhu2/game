@@ -110,7 +110,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
 <header>
   <div class="hd">
     <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>实战看图决策台</span></a>
-    <nav><a class="on" href="index.html">10 · 实时日K (20D) × 日内分时双模型决策</a></nav>
+    <nav><a class="on" href="index.html">10 · 实时日K (20D) × 日内分时 × 下季财报三模型决策</a></nav>
     <div class="asof" id="asof">加载模型中…</div>
   </div>
 </header>
@@ -192,10 +192,20 @@ details.method-fold summary::-webkit-details-marker{display:none}
     <div id="intraSignalPanel" class="sig-panel">加载日内分时融合模型预测中…</div>
   </div>
 
+  <!-- CHART 3: REAL-TIME NEXT-QUARTER EARNINGS FORECAST (T+1 / T+5 PROBABILITY & EXPECTED RELEASE DATE) -->
+  <div class="sec-card">
+    <div class="sec-hd">
+      <h2 id="ernTitle">三、下季财报实时预判（T+1 / T+5 涨跌概率 · 虚线标示预计业绩发布日）</h2>
+      <span class="src-pill" id="ernCountdown">计算预计财报日中…</span>
+    </div>
+    <div id="chartEarnings" class="chart-main" style="height:370px"></div>
+    <div id="ernSignalPanel" class="sig-panel">加载 v4.9.1 五维财报前模型（量价 + 波动/期权曲面 + 卖方预期 + ROE动能 + 做空/两融）中…</div>
+  </div>
+
   <!-- COLLAPSIBLE FULL QUANT MODEL & DECISION PLAYBOOK -->
   <details class="method-fold">
     <summary>
-      <span>📊 双周期模型样本外（OOS）实证验证与完整投资决策手册（点击展开）</span>
+      <span>📊 三周期模型（日K 20D / 日内 5m / 下季财报 v4.9.1）样本外（OOS）实证与决策手册（点击展开）</span>
       <span style="font-size:11.5px;color:var(--ink3);font-weight:600">严格 PIT · IS→OOS 零前视</span>
     </summary>
     <div class="method-body" id="methodBody">加载模型统计中…</div>
@@ -203,6 +213,6 @@ details.method-fold summary::-webkit-details-marker{display:none}
 </div>
 
 <script src="../colorscheme.js"></script>
-<script src="./app.js?v=4"></script>
+<script src="./app.js?v=5"></script>
 </body>
 </html>
