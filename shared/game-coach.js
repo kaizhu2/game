@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=12', './data/signal_models.json?v=12'];
+    var urls = ['../data/signal_models.json?v=13', './data/signal_models.json?v=13'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
@@ -1320,7 +1320,7 @@
   }
 
 
-  // Shared v4.6 Pre-Earnings Price/Volume Dual Model Evaluator (Direction T+1 + 5D Volatility Explosion, strictly PIT at t0Idx)
+  // Shared v4.7 Pre-Earnings Price/Vol + Realized Vol Structure + PIT Options IV30 Dual Model Evaluator (15f)
   function evaluateEarningsPre(ohlc, vols, t0Idx, opts) {
     if (!MODEL_V4 || !MODEL_V4.earnings_pre || !ohlc || t0Idx < 60 || t0Idx >= ohlc.length) return null;
     var mod = MODEL_V4.earnings_pre;
@@ -1363,6 +1363,23 @@
     }
     var pre_gk20 = _clamp(Math.sqrt(gkS / Math.max(1, gkC)) * 100, 0.3, 12);
 
+    // Multi-horizon realized volatility structure (RV5, RV20, RV60)
+    var dr = [];
+    for (var kr = t0Idx - 59; kr <= t0Idx; kr++) {
+      if (kr > 0 && c[kr - 1] > 0) dr.push(c[kr] / c[kr - 1] - 1);
+    }
+    function rvCalc(arr) {
+      if (!arr.length) return 25;
+      var ss = 0;
+      for (var ii = 0; ii < arr.length; ii++) ss += arr[ii] * arr[ii];
+      return Math.sqrt((ss / arr.length) * 252) * 100;
+    }
+    var rv5 = rvCalc(dr.slice(-5));
+    var rv20 = rvCalc(dr.slice(-20));
+    var rv60 = rvCalc(dr);
+    var pre_rv5_20 = _clamp(rv5 / Math.max(5, rv20), 0.3, 2.5);
+    var pre_rv60 = _clamp(rv60, 8, 120);
+
     var m20 = 0;
     for (var kb = t0Idx - 19; kb <= t0Idx; kb++) m20 += c[kb];
     m20 /= 20;
@@ -1379,17 +1396,31 @@
     var atr60 = trs.reduce(function (a, b) { return a + b; }, 0) / trs.length;
     var pre_atr_rat = atr60 > 1e-8 ? _clamp(atr14 / atr60, 0.4, 2.2) : 1.0;
 
-    var pre_hist_ern_move = (opts && isFinite(opts.histErnMove)) ? _clamp(opts.histErnMove, 1, 25) : (mod.mu[5] || 6.0);
+    var pre_hist_ern_move = (opts && isFinite(opts.histErnMove)) ? _clamp(opts.histErnMove, 1, 25) : null;
+    var hasIv = !!(opts && isFinite(opts.iv30) && opts.iv30 > 0);
+    var pre_iv30 = hasIv ? _clamp(opts.iv30, 10, 150) : null;
+    var pre_vrp = hasIv ? _clamp(pre_iv30 - rv20, -40, 60) : null;
+    var pre_iv_chg4w = (opts && isFinite(opts.ivChg4w)) ? _clamp(opts.ivChg4w, -30, 40) : null;
+    var pre_iv_pct1y = (opts && isFinite(opts.ivPct1y)) ? _clamp(opts.ivPct1y, 0, 100) : null;
+    var lag_r1w = (opts && isFinite(opts.lagR1w)) ? _clamp(opts.lagR1w, -30, 30) : null;
 
-    var raw = [pre_vol5_20, pre_vol10_60, pre_ret60, pre_amihud20, pre_gk20, pre_hist_ern_move, pre_boll_bw, pre_atr_rat];
+    var raw = [
+      pre_vol5_20, pre_vol10_60, pre_ret60, pre_amihud20,
+      pre_gk20, pre_hist_ern_move, pre_boll_bw, pre_atr_rat,
+      pre_rv5_20, pre_rv60,
+      pre_iv30, pre_vrp, pre_iv_chg4w, pre_iv_pct1y,
+      lag_r1w
+    ];
     var zs = [];
-    for (var jf = 0; jf < raw.length; jf++) {
-      zs.push(_clamp((raw[jf] - mod.mu[jf]) / Math.max(1e-6, mod.sd[jf]), -3.5, 3.5));
+    var nF = Math.min(raw.length, mod.mu.length, mod.sd.length);
+    for (var jf = 0; jf < nF; jf++) {
+      if (raw[jf] === null || !isFinite(raw[jf])) zs.push(0); // Neutral z=0 when IV/lag unavailable
+      else zs.push(_clamp((raw[jf] - mod.mu[jf]) / Math.max(1e-6, mod.sd[jf]), -3.5, 3.5));
     }
 
     var dScore = 0, vScore = 0, dDrivers = [], vDrivers = [];
     var wd = mod.direction_1d.weights, wv = mod.volatility_5d.weights;
-    for (var j = 0; j < zs.length; j++) {
+    for (var j = 0; j < nF; j++) {
       var cd = (wd[j] || 0) * zs[j];
       var cv = (wv[j] || 0) * zs[j];
       dScore += cd; vScore += cv;
@@ -1410,25 +1441,30 @@
     var vq = pickQ(mod.volatility_5d.oos_quintiles, vScore);
     var dirQ = dq ? dq.q : 3;
     var volQ = vq ? vq.q : 3;
-    var dirLbl = dirQ >= 5 ? 'Q5 偏多清洁筹码' : (dirQ === 4 ? 'Q4 温和偏多' : (dirQ === 3 ? 'Q3 方向中性' : (dirQ === 2 ? 'Q2 偏拥挤谨慎' : 'Q1 拥挤见光死高危')));
+    var dirLbl = dirQ >= 5 ? 'Q5 偏多清洁低波' : (dirQ === 4 ? 'Q4 温和偏多' : (dirQ === 3 ? 'Q3 方向中性' : (dirQ === 2 ? 'Q2 偏拥挤谨慎' : 'Q1 拥挤高危见光死')));
     var dirTone = dirQ >= 4 ? 'bull' : (dirQ <= 2 ? 'bear' : 'neut');
     var volLbl = volQ >= 5 ? 'Q5 极高变盘预警' : (volQ === 4 ? 'Q4 偏高波动' : (volQ === 3 ? 'Q3 常规财报波动' : (volQ === 2 ? 'Q2 温和低波' : 'Q1 极低波动')));
     var volTone = volQ >= 4 ? 'warn' : (volQ <= 2 ? 'bull' : 'neut');
 
     var alert = null;
-    if (volQ >= 5 && dirQ <= 2) {
-      alert = { tone: 'bear', tag: '🚨 高危雷区：绩前拥挤 + 剧烈变盘 Q5', desc: '2026 OOS Q5 5日均幅 11.3% (≥8%概率 55.4%) 且筹码偏拥挤，慎防见光死大跌' };
-    } else if (volQ >= 5) {
-      alert = { tone: 'warn', tag: '⚡ 剧烈变盘预警：波动模型 Q5', desc: '2026 OOS 5日均幅 11.3% · ≥8%大波动概率 55.4% · ≥12%暴动概率 37.0%（vs Q1 仅 3.5%）' };
+    if (volQ >= 5 && dirQ <= 1) {
+      alert = { tone: 'bear', tag: '🚨 极高危雷区：方向Q1 + 波动Q5', desc: '2026 OOS 方向Q1次日下跌胜率 62.6%(均跌 -1.77%) 且波动Q5 5日均幅 11.4%' };
     } else if (dirQ <= 1) {
-      alert = { tone: 'bear', tag: '⚠ 绩前抢跑拥挤 Q1：防次日兑现', desc: '2026 OOS T+1 胜率 46.2% / 均跌 -0.60%，量能提前透支易触发见光死' };
+      alert = { tone: 'bear', tag: '🚨 绩前拥挤+波动脉冲 Q1：防次日大跌', desc: '2026 OOS 次日下跌胜率 62.6% · 次日均跌 -1.77%（量能/期权VRP提前透支）' };
+    } else if (volQ >= 5) {
+      alert = { tone: 'warn', tag: '⚡ 剧烈变盘预警：波动+期权IV Q5', desc: '2026 OOS 5日均幅 11.4% · ≥8%大波动概率 54.3% · ≥12%暴动概率 37.0%' };
     } else if (dirQ >= 4 && volQ <= 2) {
-      alert = { tone: 'bull', tag: '🎯 稳健优选：清洁筹码 + 低波格局', desc: '2026 OOS Q4-Q5 偏多且低波(Q1-Q2均幅 3.5%-4.8%)，开奖回撤可控' };
+      alert = { tone: 'bull', tag: '🎯 稳健优选：清洁筹码 + 低波格局', desc: '2026 OOS Q4-Q5 偏多(次日胜率 55%+)且低波(Q1-Q2均幅 3.3%-4.8%)' };
     }
 
     var mk = (opts && opts.market) ? opts.market : 'ALL';
     return {
-      market: mk,
+      version: '4.7.0',
+      market: mk, hasIv: hasIv,
+      iv30: hasIv ? +pre_iv30.toFixed(1) : null,
+      vrp: hasIv ? +pre_vrp.toFixed(1) : null,
+      ivPct1y: pre_iv_pct1y !== null ? Math.round(pre_iv_pct1y) : null,
+      rv5_20: +pre_rv5_20.toFixed(2),
       dirScore: +dScore.toFixed(3), dirQ: dirQ, dirLabel: dirLbl, dirTone: dirTone,
       win1d: dq ? dq.win_1d : 50.0, avg1d: dq ? dq.avg_1d : 0.0,
       volScore: +vScore.toFixed(3), volQ: volQ, volLabel: volLbl, volTone: volTone,
