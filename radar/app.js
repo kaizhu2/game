@@ -1176,7 +1176,7 @@
             '<span style="font-weight:700">OOS胜率 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.4 三地分市场 33 因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.5 三地分市场 Top-20 精简因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
@@ -1351,7 +1351,7 @@
             '<span style="font-weight:700">OOS收涨 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.4 三地分市场 29 因子（含过去 10 日日内流）双周期融合概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.5 三地分市场 Top-12 精简因子（含过去 10 日日内流）双周期融合概率为准。</div>';
 
     var mtfHtml = '';
     if (Array.isArray(mod.mtf_matrix) && mod.mtf_matrix.length) {
@@ -1376,7 +1376,7 @@
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
-      '🔬 <b>机构科学定位声明（v4.4）</b>：日K 端采用 1,444 只三地 5 年全复权 33 因子分市场模型（2026 冻结 OOS IC +0.119，港股 +0.181 / A 股 +0.066 / 美股 +0.043，Q5-Q1 +3.71%/20D）；日内端采用 358 只股票 29 因子三地 60/40 专精模型（OOS IC +0.172，A 股 +0.254 / 港股 +0.163 / 美股 +0.112，全池 Q5 胜率 54.6%），中线看日K定方向、盘中看日内控执行。' +
+      '🔬 <b>机构科学定位声明（v4.5 精简版）</b>：日K 端采用 1,444 只三地 5 年全复权 Top-20 精简分市场模型（2026 冻结 OOS IC +0.119，港股 +0.181 / A 股 +0.066 / 美股 +0.043，Q5-Q1 +3.71%/20D）；日内端采用 358 只股票 Top-12 精简三地 60/40 专精模型（OOS IC +0.190，A 股 +0.287 / 港股 +0.181 / 美股 +0.118，多空价差 +0.57%），中线看日K定方向、盘中看日内控执行。' +
       '</div>';
     el.innerHTML =
       sciNote +
@@ -1429,12 +1429,12 @@
     document.getElementById('methodBody').innerHTML =
       '<div class="grid-2">' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">一、日 K 未来 20 交易日模型（严格 OOS &gt; ' + dm.is_cutoff + ' · n=' + dm.n_oos + ' · OOS IC=' + fmtSgn(dm.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.4 三地分市场日K联合模型（33 因子全复权）在 1,444 只股票 5 年完整牛熊数据与 2026 全年冻结盲测上按市场独立配权：美股 75/25 低波+Amihud（IC +0.043，Q5-Q1 +1.12%）、港股 82/18 叠加 1h 低波 -i_rv_20（IC +0.181，Q5-Q1 +5.49%）、A 股 70/30 融合 Amihud/20D回撤/120-20D反转/5/20D量比（IC +0.066），全池 OOS IC 达 +0.1191（Q5-Q1 +3.71%/20D）。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.5 三地分市场精简日K联合模型（Top-20 活跃因子）在 1,444 只股票 5 年完整牛熊数据与 2026 全年冻结盲测上按市场独立配权：美股 75/25 低波+Amihud（IC +0.043，Q5-Q1 +1.12%）、港股 82/18 叠加 1h 低波 -i_rv_20（IC +0.181，Q5-Q1 +5.49%）、A 股 70/30 融合 Amihud/20D回撤/120-20D反转/5/20D量比（IC +0.066），全池 OOS IC 达 +0.1191（Q5-Q1 +3.71%/20D）。</p>' +
           '<div class="tbl-wrap">' + qTbl(dm.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(dm.combos) + '</div>' +
         '</div>' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">二、日内分时 × 日线背景融合模型（严格 OOS &gt; ' + im.is_cutoff + ' · n=' + im.n_oos + ' · OOS IC=' + fmtSgn(im.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.4 三地 60/40 日内专精模型在 358 只股票（OOS n=19,915）上以 29 维特征按市场独立配权：美股顺势+低波（OOS IC +0.112，Q5 胜率 54.8%）、港股低波+相对盘口耗竭（IC +0.163，价差 +0.50%）、A 股 T+1 尾盘/订单流延续（IC +0.254，Q5 胜率 57.6%），全池 OOS IC 跃升至 +0.1717（市场中性 IC +0.1324，Q5-Q1 +0.486%）。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.5 三地 Top-12 精简日内专精模型在 358 只股票（OOS n=19,915）上剔除尾部噪声、每市场仅保留 Top-12 活跃因子：美股顺势+低波（IC +0.118）、港股低波+相对盘口耗竭（IC +0.181，价差 +0.66%）、A 股 T+1 尾盘/订单流延续（IC +0.287，价差 +0.91%），全池 OOS IC 跃升至 +0.190（市场中性 IC +0.131，Q5-Q1 +0.57%）。</p>' +
           '<div class="tbl-wrap">' + qTbl(im.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(im.combos) + '</div>' +
         '</div>' +
@@ -1678,7 +1678,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=10'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=11'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {

@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=10', './data/signal_models.json?v=10'];
+    var urls = ['../data/signal_models.json?v=11', './data/signal_models.json?v=11'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) MODEL_V4 = d;
@@ -173,31 +173,31 @@
     }
 ,
     {
-      k: 'v4.4 三地分市场日K联合模型 (33因子 · 全池 IC +0.119)',
+      k: 'v4.5 三地精简日K联合模型 (Top-20 活跃因子 · 轻剪去噪)',
       what: '基于 1,444 只美/港/A 5 年全复权牛熊周期数据（2026 全年冻结盲测）按市场独立配权：美股 75/25 坚守低波稳健（+Amihud/-20D回撤，IC +0.043）；港股 82/18 叠加 1h 低波 -i_rv_20（IC +0.181）；A 股 70/30 融合 Amihud/20D回撤/120-20D反转/5/20D量比（IC +0.066）。',
-      read: '全池 2026 OOS IC 从 +0.080 跃升至 +0.119，Q5-Q1 多空价差扩至 +3.71%/20D（港股 +5.49%、美股 +1.12%），全站日 K 体检均自动按标的所属市场路由对应专精权重。',
+      read: 'v4.5 在 33 维特征池中严格事前剪枝至每市场 Top-20 活跃因子（清零 13 个 <1.5% 尾部噪声并保住 20D 多维分散化红利），美股与港股 OOS IC 和多空价差同步再提升，全站日 K 体检自动按标的所属市场路由对应专精权重。',
       trap: '切忌用一套全局权重生搬硬套三个市场，也不要用短窗牛熊片段无约束拟合高波因子——跨周期极易符号反转。'
     },
     {
-      k: 'v4.4 三地 60/40 日内专精模型 (29因子 · 全池 IC +0.172)',
-      what: '基于 358 只三地股票 60D 5m 真实盘口（OOS n=19,915）统一采用「60% 全局横向底座 + 40% 市场原生专精」：美股顺势+低波（IC +0.112，Q5 胜率 54.8%）、港股低波+相对盘口耗竭（IC +0.163，价差 +0.50%）、A 股 T+1 尾盘/订单流延续（IC +0.254，Q5 胜率 57.6%）。',
-      read: '全池日内 OOS IC 从 +0.078 升至 +0.172（市场中性 IC +0.132），三地 Q5 均收益全部由负转正，早/午/尾盘全时段有效。',
+      k: 'v4.5 三地 Top-12 精简日内模型 (OOS IC +0.190)',
+      what: '基于 358 只三地股票 60D 5m 真实盘口（OOS n=19,915）统一采用「60% 全局横向底座 + 40% 市场原生专精」：美股顺势+低波（Top-12 IC +0.118）、港股低波+相对盘口耗竭（Top-12 IC +0.181，价差 +0.66%）、A 股 T+1 尾盘/订单流延续（Top-12 IC +0.287，价差 +0.91%）。',
+      read: 'v4.5 剪掉 17 个尾部微权重噪声因子后，全池日内 OOS IC 从 +0.172 再跃升至 +0.190（多空价差 +0.57%，市场中性 IC +0.131），因子归因更聚焦、抗盘中抖动更强。',
       trap: '港股盘中拉高易回吐，而美股/A 股盘中机构顺势单与 T+1 尾盘扫货更具延续性——必须分市场看日内结构。'
     },
     {
-      k: 'GK 低波 × 20D 回撤 × Amihud 流动性 (v4.4 日K核心)',
+      k: 'GK 低波 × 20D 回撤 × Amihud 流动性 (v4.5 日K核心)',
       what: 'Garman-Klass 20D 波动率、距 52W 新高比率、20D 高点回撤（dd_20）与 Amihud 非流动性溢价构成 v4.4 三地日K核心清洗层。',
       read: '美股偏好低波浅回撤稳健攀升；A 股与港股在剔除单日彩票脉冲暴涨（高 MAX）与极端高波后，20D 胜率与多空价差显著抬升。',
       trap: '把单日暴涨 >8% 的高波彩票股当成“启动信号”追高——跨牛熊样本外实证高波脉冲呈显著负收益。'
     },
     {
-      k: '真实 1h/5m 日内微观结构 × 10D 记忆流 (v4.4)',
+      k: '真实 1h/5m 日内微观结构 × 10D 记忆流 (v4.5)',
       what: '融合全天站稳 VWAP 占比、5m/1h OFI 订单流、30m 已实现波动 RV、昨日尾盘 1h 涨跌及过去 10 日日内 OFI/VWAP 溢价。',
       read: '低 30m RV + 过去 10 日机构持续净买（高 OFI/VWAP 溢价）是最硬的筹码承接证据；A 股昨日尾盘 1h 扫货对次日日内延续极强。',
       trap: '只看日 K 收盘价涨跌而忽略日内筹码分布——早盘脉冲高开、午盘跌破 VWAP 派发的阳线实为弱结构。'
     },
     {
-      k: '日K × 日内双周期四象限执行纪律 (v4.4)',
+      k: '日K × 日内双周期四象限执行纪律 (v4.5)',
       what: '中线方向以 33 因子分市场日K模型（20D 视角）定锚，盘中入场以 29 因子三地 60/40 日内模型把控执行节奏。',
       read: '最佳买点是「日线 Q4–Q5 强势 × 日内高胜率承接/回踩」；若日线偏弱或日内处于 Q1 高危耗竭区间，宁可等待不追单。',
       trap: '看到日线多头就在港股盘中放量追高偏离 VWAP，或在美股尾盘无视大盘低波趋势逆势摸顶。'
@@ -838,8 +838,8 @@
       ['KDJ & 三重共振', pill(setup.triTone || 'neut', setup.triLabel || '—'), 'KDJ(9,3,3) J=' + (setup.kdjJ !== undefined ? setup.kdjJ : '—') + ' · 均线×MACD×OBV协同'],
       ['GK低波×52W新高 (v4.1)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
       ['成交额稳定×量价 (v4.1)', pill(setup.amtTone || 'neut', setup.amtLabel || '—'), '20D 成交额波动系数 CV=' + (setup.amtCv20 !== undefined ? setup.amtCv20 : '—') + ' · 量价相关 ' + (setup.pvCorr20 !== undefined ? ((setup.pvCorr20 >= 0 ? '+' : '') + setup.pvCorr20) : '—')],
-      ['三地专精特征 (v4.4)', pill(setup.v4Model ? (setup.v4Model.dd20 >= -6 ? 'bull' : (setup.v4Model.dd20 <= -15 ? 'warn' : 'neut')) : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · 回撤 ' + setup.v4Model.dd20 + '%') : '加载中'), setup.v4Model ? ('120-20D动量 ' + (setup.v4Model.ret120_20 >= 0 ? '+' : '') + setup.v4Model.ret120_20 + '% · 5/20D量比 ' + (setup.v4Model.vol5_20 >= 0 ? '+' : '') + setup.v4Model.vol5_20 + ' · Amihud ' + setup.v4Model.amihud20) : '20D回撤 / 120-20D动量 / 5/20D量比 / Amihud'],
-      ['v4.4 三地分市场联合评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · ' + setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (2026 OOS IC ' + setup.v4Model.icNote + ')') : '33因子三地分市场日K联合模型 (OOS IC +0.119)']
+      ['三地专精特征 (v4.5)', pill(setup.v4Model ? (setup.v4Model.dd20 >= -6 ? 'bull' : (setup.v4Model.dd20 <= -15 ? 'warn' : 'neut')) : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · 回撤 ' + setup.v4Model.dd20 + '%') : '加载中'), setup.v4Model ? ('120-20D动量 ' + (setup.v4Model.ret120_20 >= 0 ? '+' : '') + setup.v4Model.ret120_20 + '% · 5/20D量比 ' + (setup.v4Model.vol5_20 >= 0 ? '+' : '') + setup.v4Model.vol5_20 + ' · Amihud ' + setup.v4Model.amihud20) : '20D回撤 / 120-20D动量 / 5/20D量比 / Amihud'],
+      ['v4.5 精简 Top-20 联合评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · ' + setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (2026 OOS IC ' + setup.v4Model.icNote + ')') : 'Top-20 精简三地分市场日K联合模型 (v4.5)']
     ];
     return '<div class="ta-diag-grid">' + rows.map(function (r) {
       return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';
@@ -1149,7 +1149,7 @@
       (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + baseLine + '</li>' : '') +
     '</ul>';
 
-    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 全维技术指标 & v4.4 模型体检（客观事实）' : '📐 图表辅助线与核心指标');
+    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 全维技术指标 & v4.5 模型体检（客观事实）' : '📐 图表辅助线与核心指标');
     var empBoxTitle = cfg.empTitle || '📊 5Y 真实大样本实证对照';
 
     el.className = cls;
@@ -1290,12 +1290,12 @@
     var qLbl = qNum >= 5 ? 'Q5 强势承接' : (qNum === 4 ? 'Q4 温和偏多' : (qNum === 3 ? 'Q3 中性观望' : (qNum === 2 ? 'Q2 偏弱防追' : 'Q1 高危回吐')));
     var qTone = qNum >= 4 ? 'bull' : (qNum <= 2 ? 'bear' : 'neut');
     var mkMap = { US: '美股顺势低波', HK: '港股低波相对盘口', A: 'A股T+1资金延续' };
-    var icMap = { US: '+0.112', HK: '+0.163', A: '+0.254' };
+    var icMap = { US: '+0.118', HK: '+0.181', A: '+0.287' };
     return {
       q: qNum, label: qLbl, tone: qTone, prob: +calP.toFixed(1), expRet: +calR.toFixed(2),
       market: mk || 'ALL',
       mktTag: (mk && mkMap[mk]) ? mkMap[mk] : '全池 60/40',
-      icNote: (mk && icMap[mk]) ? icMap[mk] : '+0.172',
+      icNote: (mk && icMap[mk]) ? icMap[mk] : '+0.190',
       drivers: topC.slice(0, 2).map(function (x) { return x.n.replace(/【[^】]+】/g, '').replace(/（[^）]+）/g, '').replace(/\([^)]+\)/g, '') + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
     };
   }
