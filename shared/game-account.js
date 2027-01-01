@@ -13,12 +13,10 @@
   ];
 
   var SKILL_DEFS = [
-    { k: 'trend',     name: '均线趋势', desc: 'MA5/20/60 排列、斜率与乖离率' },
-    { k: 'momentum',  name: '动能背离', desc: 'MACD 零轴结构与 Wilder RSI(14)' },
-    { k: 'vol_boll',  name: '布林波动', desc: 'BOLL %B、带宽收口与超跌共振' },
-    { k: 'volume',    name: '量价K线',  desc: '成交额量比、OBV 与关键 K 线形态' },
-    { k: 'risk',      name: '风控止损', desc: 'ATR 止损纪律、回撤控制与处置效应' },
-    { k: 'fund_evt',  name: '基本面/事件', desc: '财报预期差、财务指纹与风格轮动' }
+    { k: 'daily_k',    name: '日 K 选股与择时', games: ['quiz', 'knife', 'pair'], desc: '蒙眼K线 · 接飞刀 · 二选一' },
+    { k: 'intraday_m', name: '日内 5m 分时博弈', games: ['intraday'], desc: 'VWAP · ORB · 资金流' },
+    { k: 'earnings_e', name: '财报事件博弈',     games: ['roulette'], desc: 'v4.9.1 五维财报轮盘' },
+    { k: 'risk_style', name: '风控与风格轮动',   games: ['diamond', 'draft'], desc: '钻石手 · 风格选秀' }
   ];
 
   function defaultAccount() {
@@ -117,14 +115,20 @@
 
   function renderSkillsHtml(acc) {
     acc = acc || load();
+    var bg = acc.byGame || {};
     return '<div class="skill-grid">' + SKILL_DEFS.map(function (s) {
-      var d = (acc.skills && acc.skills[s.k]) || { n: 0, ok: 0 };
-      var pct = d.n ? Math.round(d.ok / d.n * 100) : 0;
-      var col = !d.n ? 'var(--ink3)' : (pct >= 65 ? '#12874a' : (pct >= 45 ? '#d97706' : '#c8322b'));
+      var n = 0, w = 0, elo = 0;
+      s.games.forEach(function (gid) {
+        var g = bg[gid];
+        if (g && g.rounds) { n += g.rounds; w += (g.wins || 0); elo += (g.eloDelta || 0); }
+      });
+      var pct = n ? Math.round(w / n * 100) : 0;
+      var col = !n ? 'var(--ink3)' : (pct >= 60 ? '#12874a' : (pct >= 48 ? '#d97706' : '#c8322b'));
+      var sub = n ? (w + '/' + n + ' 胜 · ELO ' + (elo >= 0 ? '+' : '') + elo) : s.desc;
       return '<div class="skill-chip" title="' + s.desc + '">' +
-        '<div class="sk-top"><span>' + s.name + '</span><b style="color:' + col + '">' + (d.n ? (pct + '%') : '待测') + '</b></div>' +
-        '<div class="sk-bar"><i style="width:' + (d.n ? pct : 0) + '%;background:' + col + '"></i></div>' +
-        '<div class="sk-sub">' + (d.n ? (d.ok + '/' + d.n + ' 达标') : s.desc) + '</div>' +
+        '<div class="sk-top"><span>' + s.name + '</span><b style="color:' + col + '">' + (n ? (pct + '%') : '未开局') + '</b></div>' +
+        '<div class="sk-bar"><i style="width:' + (n ? pct : 0) + '%;background:' + col + '"></i></div>' +
+        '<div class="sk-sub">' + sub + '</div>' +
       '</div>';
     }).join('') + '</div>';
   }
@@ -136,7 +140,7 @@
     div.className = 'acc-backdrop';
     div.innerHTML =
       '<div class="acc-modal">' +
-        '<h3><span>个人投研账户 &amp; 6 维看图熟练度</span><button id="wbAccClose" class="btn-sm" type="button">关闭</button></h3>' +
+        '<h3><span>个人投研账户 &amp; 4 维独立战绩</span><button id="wbAccClose" class="btn-sm" type="button">关闭</button></h3>' +
         '<div class="acc-row"><span style="font-size:12px;color:var(--ink3)">交易员昵称</span><input id="wbAccNick" type="text" maxlength="20"><button id="wbAccSaveNick" class="btn-sm" type="button">保存</button></div>' +
         '<div id="wbAccBody"></div>' +
         '<div class="acc-row" style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)">' +
@@ -178,7 +182,7 @@
       rd.readAsText(f);
     };
     document.getElementById('wbAccReset').onclick = function () {
-      if (!confirm('确认重置个人 ELO 积分、6 维技能掌握度与全部 9 个游戏战绩？')) return;
+      if (!confirm('确认重置个人 ELO 积分与全部 7 个训练模块战绩？')) return;
       save(defaultAccount());
       refreshModal();
     };
@@ -209,7 +213,7 @@
         (next ? ('距离下一段位 <b>' + next.name + ' (' + next.min + ')</b> 还差 ' + (next.min - acc.elo) + ' 分') : '已达最高传奇段位！') +
         ' · 总场次 <b>' + acc.rounds + '</b> · 综合胜率 <b>' + wr + '</b>' +
       '</div>' +
-      '<div style="font-size:12px;font-weight:700;color:var(--blue);margin:8px 0 6px">6 维看图与技术指标掌握度（基于决策过程质量）</div>' +
+      '<div style="font-size:12px;font-weight:700;color:var(--blue);margin:8px 0 6px">4 维独立实战战绩（按交易场景互斥统计，零重复计数）</div>' +
       renderSkillsHtml(acc) +
       '<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>训练项目</th><th>局数</th><th>胜率</th><th>累计 ELO</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
