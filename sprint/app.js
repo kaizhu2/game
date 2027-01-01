@@ -111,6 +111,7 @@
       win: win,
       verdict: (alpha >= 0 ? '🏆 日线沙盘跑赢躺平！' : '💸 交了择时磨损/踏空税！') + ' 你的收益 ' + fmtSgn(myRoi) + ' vs 躺平 ' + fmtSgn(bhRoi) + '（超额 ' + fmtSgn(alpha) + '）',
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.it.c,
+      setup: WBCoach.analyzeSetup(r.ohlc, r.vols, r.ohlc.length - 1, undefined, { market: r.it.m }),
       summary: '你穿越了 <b>' + r.it.n + ' (' + r.it.c + ')</b> 在 ' + r.dt0 + ' ~ ' + r.dtEnd + ' 的 100 个交易日日 K 行情。<b>你的净值 ' + fmtSgn(myRoi) + '（最大回撤 ' + myMdd + '%）</b> vs 躺平持有 ' + fmtSgn(bhRoi) + '（回撤 ' + bhMdd + '%） vs 机械均线 MA5&gt;MA20 <b>' + fmtSgn(qRoi) + '（回撤 ' + qMdd + '%）</b>，共调仓 ' + state.trades.length + ' 次。',
       logic: [
         '<b>收益与回撤双维评估</b>：' + (myMdd > bhMdd + 3 ? ('你把最大回撤压缩到了 ' + myMdd + '%（优于躺平 ' + bhMdd + '%），体现了右侧控仓的价值。') : ('你的回撤控制（' + myMdd + '%）未明显优于躺平（' + bhMdd + '%），建议在跌破 MA20 时更果断减仓。')),

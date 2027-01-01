@@ -137,7 +137,7 @@
   }
 
   // Pure PIT microstructure analysis strictly at bar t0
-  function analyzeIntradayT0(sess, stockData, t0) {
+  function analyzeIntradayT0(sess, stockData, t0, mkt) {
     var ind = computeIndicators(sess, stockData, t0);
     var pc = sess.pc;
     var o0 = sess.o[0];
@@ -322,8 +322,8 @@
     var ofiCls = ofi5m >= 0.18 ? 'sig-bull' : (ofi5m <= -0.18 ? 'sig-bear' : 'sig-neut');
     var rvTag = rv30m <= 0.45 ? ('低波稳健 ' + rv30m.toFixed(2) + '%') : (rv30m >= 1.10 ? ('高波脉冲 ' + rv30m.toFixed(2) + '%') : ('常规波动 ' + rv30m.toFixed(2) + '%'));
     var rvCls = rv30m <= 0.45 ? 'sig-bull' : (rv30m >= 1.10 ? 'sig-warn' : 'sig-neut');
-    rows.push({ k: '5m OFI × 站稳VWAP (v4.1)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.0 1h OOS 王牌因子 IC +0.0817）' });
-    rows.push({ k: '30m 已实现波动 RV (v4.1)', pill: rvTag, cls: rvCls, d: 'v4.1 实证：低 RV + 回踩 VWAP 胜率 49.0% vs 盘中高位追涨仅 38.8%（OOS IC +0.1314）' });
+    rows.push({ k: '5m OFI × 站稳VWAP (v4.4)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.0 1h OOS 王牌因子 IC +0.0817）' });
+    rows.push({ k: '30m 已实现波动 RV (v4.4)', pill: rvTag, cls: rvCls, d: 'v4.4 实证：低 30m RV 在美/港/A 三地全为正贡献（全池 OOS IC +0.172）' });
     // v4.1 Past-10D Intraday Memory Flow (strictly from prior completed sessions in stockData)
     var priorSess = (stockData && stockData.sessions) ? stockData.sessions.filter(function (ps) { return ps && ps.d && ps.d < sess.d && ps.c && ps.c.length >= 20; }).slice(-10) : [];
     if (priorSess.length >= 1) {
@@ -345,7 +345,19 @@
       var mOfi10 = sOfi10 / priorSess.length, mVp10 = sVp10 / priorSess.length;
       var p10Tag = (p1C1 >= 0.3 && mOfi10 >= 0.05) ? '尾盘扫货延续 ↑' : ((p1C1 <= -0.3 && mOfi10 <= -0.05) ? '尾盘持续派发 ↓' : '近10日流中性');
       var p10Cls = (p1C1 >= 0.3 && mOfi10 >= 0.05) ? 'sig-bull' : ((p1C1 <= -0.3 && mOfi10 <= -0.05) ? 'sig-bear' : 'sig-neut');
-      rows.push({ k: '过去10日日内记忆流 (v4.1)', pill: p10Tag, cls: p10Cls, d: '昨日尾盘1h ' + fmtSgn(p1C1, 2, '%') + ' · 近' + priorSess.length + '日OFI ' + fmtSgn(mOfi10, 2, '') + ' · VWAP溢价 ' + fmtSgn(mVp10, 2, '%') });
+      rows.push({ k: '过去10日日内记忆流 (v4.4)', pill: p10Tag, cls: p10Cls, d: '昨日尾盘1h ' + fmtSgn(p1C1, 2, '%') + ' · 近' + priorSess.length + '日OFI ' + fmtSgn(mOfi10, 2, '') + ' · VWAP溢价 ' + fmtSgn(mVp10, 2, '%') });
+    }
+    var intraV4 = (window.WBCoach && typeof WBCoach.evaluateIntradayV4 === 'function')
+      ? WBCoach.evaluateIntradayV4(sess, t0, { market: mkt, priorSessions: priorSess, adr: adr })
+      : null;
+    if (intraV4) {
+      var ivCls = intraV4.tone === 'bull' ? 'sig-bull' : (intraV4.tone === 'bear' ? 'sig-bear' : 'sig-neut');
+      rows.push({
+        k: 'v4.4 三地 60/40 日内模型',
+        pill: intraV4.mktTag + ' · ' + intraV4.label + ' (' + intraV4.prob + '%)',
+        cls: ivCls,
+        d: '至收盘期望 ' + fmtSgn(intraV4.expRet, 2, '%') + ' · 主驱动: ' + (intraV4.drivers || '多因子均衡') + ' (OOS IC ' + intraV4.icNote + ')'
+      });
     }
 
     var stopDist = 1.5 * ind.atr;
@@ -435,7 +447,7 @@
         return '<button type="button" class="btn-sm' + (p[b.k] ? ' on' : '') + '" data-ind="' + b.k + '">' + b.l + '</button>';
       }).join('') +
       '<button type="button" class="btn-sm' + (state.drawerMode === 'glossary' ? ' on' : '') + '" data-drawer="glossary" style="margin-left:auto">📖 日内指标与实证手册</button>' +
-      '<button type="button" class="btn-sm' + (state.drawerMode === 'hint' ? ' on' : '') + '" data-drawer="hint">🧭 盘前 9 维体检 · v4.1 (零剧透)</button>' +
+      '<button type="button" class="btn-sm' + (state.drawerMode === 'hint' ? ' on' : '') + '" data-drawer="hint">🧭 盘前 10 维体检 · v4.4 (零剧透)</button>' +
       '</div>';
 
     if (state.drawerMode === 'glossary') {
@@ -451,7 +463,7 @@
         }).join('') + '</div></div>';
     } else if (state.drawerMode === 'hint' && state.cur) {
       html += '<div class="coach-drawer">' +
-        '<div class="drawer-sub"><b>苏格拉底式盘前体检（严格 T0 截点，零未来泄露）</b>：先核对这 9 项日内微观事实（含 v4.1 过去10日记忆流、OFI 与 30m RV），再判断做多 / 观望 / 做空：</div>' +
+        '<div class="drawer-sub"><b>苏格拉底式盘前体检（严格 T0 截点，零未来泄露）</b>：先核对这 10 项日内微观事实（含 v4.4 三地 60/40 日内模型、过去 10 日记忆流与 30m RV），再判断做多 / 观望 / 做空：</div>' +
         renderDiagHtml(state.cur.setup.rows) +
         '<div class="drawer-sub" style="margin-top:6px;margin-bottom:0;color:var(--ink3)">自问 3 步：① 今日是「单边趋势日 (高ER)」还是「震荡拉锯日 (低ER)」？② 现价在 VWAP 上方还是下方，ORB-30m 是真突破还是假突破陷阱？③ 成交量是否高于金色 U 型历史中位线？</div>' +
       '</div>';
@@ -793,7 +805,7 @@
       var hiIdx = Math.min(n - 13, Math.floor(n * 0.66));
       if (hiIdx <= loIdx) continue;
       var t0 = loIdx + Math.floor(Math.random() * (hiIdx - loIdx + 1));
-      var setup = analyzeIntradayT0(sess, sData, t0);
+      var setup = analyzeIntradayT0(sess, sData, t0, item.m);
 
       // Optional strictly-PIT scenario filter (zero look-ahead!)
       if (state.scenario === 'gap' && Math.abs(setup.gapPct) < 0.9) continue;
@@ -814,7 +826,7 @@
       chosen = {
         item: it0, stockData: sd0, sess: se0, t0: t0f,
         endIdx: state.horizon === '60m' ? Math.min(se0.c.length - 1, t0f + 12) : (se0.c.length - 1),
-        setup: analyzeIntradayT0(se0, sd0, t0f), userDir: null
+        setup: analyzeIntradayT0(se0, sd0, t0f, it0.m), userDir: null
       };
     }
 
@@ -989,7 +1001,7 @@
       poHtml: '<div class="po-banner ' + poCls + '"><b>' + poTag + '</b><span>' + poMsg + '</span></div>',
       pathHtml: pathHtml,
       summary: '真实标的为 <b>' + cur.item.n + ' (' + cur.item.c + ' · ' + cur.item.s + ')</b>，交易日 <b>' + sess.d + '</b>。隔夜跳空 ' + fmtSgn(cur.setup.gapPct, 2, '%') + '，你在 <b>' + sess.t[t0] + '</b>（现价 ' + px0.toFixed(2) + '）选择<b>' + (dir === 1 ? '做多' : (dir === -1 ? '做空' : '观望')) + '</b>，后续' + hzTitle + '走至 <b>' + pxEnd.toFixed(2) + '（' + fmtSgn(realRet, 2, '%') + '）</b>。',
-      indTitle: '📐 T0 九维日内微观结构 & v4.1 体检（客观事实）',
+      indTitle: '📐 T0 十维日内微观结构 & v4.4 三地 60/40 模型体检（客观事实）',
       indHtml: renderDiagHtml(cur.setup.rows),
       logic: logicBullets,
       empTitle: '📊 60D 真实 5m 大样本实证对照',

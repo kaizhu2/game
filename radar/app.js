@@ -1376,7 +1376,7 @@
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
-      '🔬 <b>机构科学定位声明</b>：v4.1 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1314；日线多头×日内回踩胜率 49.0% (+0.02%) vs 盘中追高仅 38.8% (-0.17%)），中线方向以 28 因子日K+日内联合模型（OOS IC +0.1264，Q1→Q5 单调 +3.61%/20D）为准。' +
+      '🔬 <b>机构科学定位声明（v4.4）</b>：日K 端采用 1,444 只三地 5 年全复权 33 因子分市场模型（2026 冻结 OOS IC +0.119，港股 +0.181 / A 股 +0.066 / 美股 +0.043，Q5-Q1 +3.71%/20D）；日内端采用 358 只股票 29 因子三地 60/40 专精模型（OOS IC +0.172，A 股 +0.254 / 港股 +0.163 / 美股 +0.112，全池 Q5 胜率 54.6%），中线看日K定方向、盘中看日内控执行。' +
       '</div>';
     el.innerHTML =
       sciNote +
@@ -1429,12 +1429,12 @@
     document.getElementById('methodBody').innerHTML =
       '<div class="grid-2">' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">一、日 K 未来 20 交易日模型（严格 OOS &gt; ' + dm.is_cutoff + ' · n=' + dm.n_oos + ' · OOS IC=' + fmtSgn(dm.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1 联合模型（28 因子含息全复权，新增成交额稳定度与量价相关性）锚定 8 年 Bloomberg 基座并修复 RS 市场基准与罚项符号，融合 Garman-Klass 低波/52周新高与 5 维真实 1h 日内微观结构（VWAP 站稳占比、小时级 OFI、VWAP 溢价、午盘-早盘强度差、日内效率 ER），在 1,441 只股票 2026 冻结 OOS 上 Rank IC 达 +0.1264，五分位 100% 单调（37.7% → 50.6%，Q5-Q1 +3.61%/20D）。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.4 三地分市场日K联合模型（33 因子全复权）在 1,444 只股票 5 年完整牛熊数据与 2026 全年冻结盲测上按市场独立配权：美股 75/25 低波+Amihud（IC +0.043，Q5-Q1 +1.12%）、港股 82/18 叠加 1h 低波 -i_rv_20（IC +0.181，Q5-Q1 +5.49%）、A 股 70/30 融合 Amihud/20D回撤/120-20D反转/5/20D量比（IC +0.066），全池 OOS IC 达 +0.1191（Q5-Q1 +3.71%/20D）。</p>' +
           '<div class="tbl-wrap">' + qTbl(dm.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(dm.combos) + '</div>' +
         '</div>' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">二、日内分时 × 日线背景融合模型（严格 OOS &gt; ' + im.is_cutoff + ' · n=' + im.n_oos + ' · OOS IC=' + fmtSgn(im.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1（C2）在 358 只 WorkBuddy 股票（OOS n=17,788）上融合 23 维特征（在 v4.0 基础上新增昨日尾盘 1h 与过去 10 日日内 OFI/VWAP 溢价记忆流），To-Close OOS IC 跃升至 +0.1314、Q5 胜率 52.2%，并彻底修正 MTF 四象限实证逻辑。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.4 三地 60/40 日内专精模型在 358 只股票（OOS n=19,915）上以 29 维特征按市场独立配权：美股顺势+低波（OOS IC +0.112，Q5 胜率 54.8%）、港股低波+相对盘口耗竭（IC +0.163，价差 +0.50%）、A 股 T+1 尾盘/订单流延续（IC +0.254，Q5 胜率 57.6%），全池 OOS IC 跃升至 +0.1717（市场中性 IC +0.1324，Q5-Q1 +0.486%）。</p>' +
           '<div class="tbl-wrap">' + qTbl(im.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(im.combos) + '</div>' +
         '</div>' +

@@ -48,7 +48,7 @@
     }
     var rv = state.rvMap[pick.it.c] || {};
     var si = state.siMap[pick.it.c] || {};
-    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, PRE, PRE + fwd);
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, PRE, PRE + fwd, { market: pick.it.m });
     state.round = {
       it: pick.it, dd: pick.dd, fwd: fwd, hzLbl: hzLbl,
       dt0: dtAll[0], dtT0: dtAll[PRE], dtEnd: dtAll[PRE + fwd],

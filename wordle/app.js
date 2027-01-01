@@ -57,7 +57,7 @@
         ohlc.push([st.o[j], st.c[j], st.l[j], st.h[j]]);
         vols.push(st.v[j] || 0);
       }
-      setupNow = WBCoach.analyzeSetup(ohlc, vols, ohlc.length - 1);
+      setupNow = WBCoach.analyzeSetup(ohlc, vols, ohlc.length - 1, undefined, { market: t.m });
     }
 
     var moatDesc = (t.roe >= 20 && t.gm >= 50) ? '典型高 ROE + 高毛利宽护城河龙头'

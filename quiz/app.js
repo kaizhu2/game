@@ -45,7 +45,7 @@
     var preC = closeAll.slice(0, WIN);
     var pT0 = closeAll[WIN - 1], pEnd = closeAll[WIN + fwd - 1];
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
-    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + fwd - 1);
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + fwd - 1, { market: it.m });
 
     state.round = {
       it: it, fwd: fwd, hzLbl: fwd === 20 ? '1个月 (20D)' : '3个月 (60D)',

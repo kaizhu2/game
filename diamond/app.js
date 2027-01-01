@@ -108,7 +108,7 @@
     }
     state.metrics.trendFollow = Math.round((state.metrics.bullHold + state.metrics.bearCut) / 2);
 
-    var exitSetup = WBCoach.analyzeSetup(r.ohlc, r.vols, exitIdx, RUN - 1);
+    var exitSetup = WBCoach.analyzeSetup(r.ohlc, r.vols, exitIdx, RUN - 1, { market: r.it.m });
     var eloRes = WBGame.recordResult({
       gameId: 'diamond', win: win, score: win ? 0.92 : 0.15, pnl: myRoi,
       skills: ['trend', 'risk'],
@@ -211,7 +211,7 @@
     window.addEventListener('desk-theme-change', render);
     window.addEventListener('desk-updown-change', render);
     WBCoach.mountIndicatorBar('indBar', state.ind, render, {
-      getSetup: function () { return state.round ? WBCoach.analyzeSetup(state.round.ohlc, state.round.vols, state.step) : null; }
+      getSetup: function () { return state.round ? WBCoach.analyzeSetup(state.round.ohlc, state.round.vols, state.step, undefined, { market: state.round.it.m }) : null; }
     });
 
     WBGame.fetchAllDaily().then(function (res) {

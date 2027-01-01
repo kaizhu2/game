@@ -36,7 +36,7 @@
       amts.push(Math.round(st.c[k] * (st.v[k] || 0)));
     }
     var preC = closes.slice(0, t0Idx + 1);
-    var setup = WBCoach.analyzeSetup(ohlc, vols, t0Idx, closes.length - 1);
+    var setup = WBCoach.analyzeSetup(ohlc, vols, t0Idx, closes.length - 1, { market: it.m });
     var rv = state.rvMap[it.c] || {};
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
     return {

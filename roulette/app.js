@@ -41,7 +41,7 @@
       amts.push(Math.round(st.c[j] * (st.v[j] || 0)));
       dts.push(st.d[j]);
     }
-    var setup = WBCoach.analyzeSetup(ohlc, vols, PRE, PRE + FWD);
+    var setup = WBCoach.analyzeSetup(ohlc, vols, PRE, PRE + FWD, { market: ev.m });
     var r3mPre = (closes[PRE] / closes[0] - 1) * 100;
     var r1wPre = (closes[PRE] / closes[Math.max(0, PRE - 5)] - 1) * 100;
     var r5dFwd = (closes[PRE + 5] / closes[PRE] - 1) * 100;
