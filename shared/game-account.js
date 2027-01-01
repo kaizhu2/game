@@ -99,7 +99,7 @@
     if (typeof opts.pnl === 'number' && opts.pnl > g.bestPnl) g.bestPnl = +opts.pnl.toFixed(1);
     acc.byGame[gid] = g;
 
-    // Update 6-dimension technical literacy skill mastery
+    // Update per-game skill tracking
     var sks = Array.isArray(opts.skills) && opts.skills.length ? opts.skills : ['trend'];
     var skWin = typeof opts.processGood === 'boolean' ? opts.processGood : (score >= 0.5);
     sks.forEach(function (sk) {
@@ -236,7 +236,7 @@
       holder.id = 'eloBadgeBtn';
       holder.type = 'button';
       holder.className = 'elo-pill';
-      holder.title = '查看个人投研账户、ELO 段位与 6 维看图掌握度';
+      holder.title = '查看个人投研账户、ELO 段位与 4 维独立战绩';
       holder.onclick = openModal;
       if (toggles && toggles.parentNode === hd) hd.insertBefore(holder, toggles);
       else hd.appendChild(holder);

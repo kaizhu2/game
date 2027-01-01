@@ -1320,7 +1320,7 @@
   }
 
 
-  // Shared v4.8 Pre-Earnings 4-Pillar Model Evaluator (22f: Price/Vol + Realized Vol + 5Y Options IV/Skew/PCR + 5Y EEO Consensus)
+  // Shared v5.1/v4.9.1 Pre-Earnings 5-Pillar Model Evaluator (27f + 3 2-way interactions + rolling multi-horizon smooth interpolation)
   function evaluateEarningsPre(ohlc, vols, t0Idx, opts) {
     if (!MODEL_V4 || !MODEL_V4.earnings_pre || !ohlc || t0Idx < 60 || t0Idx >= ohlc.length) return null;
     var baseMod = MODEL_V4.earnings_pre;
