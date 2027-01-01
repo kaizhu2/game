@@ -16,6 +16,7 @@ Outputs (all with updated_at as first top-level key, zero NaN/Infinity):
 
 Compatible with Python 3.6 - 3.12 (stdlib + optional numpy fallback).
 """
+import gzip
 import json
 import math
 import os
@@ -27,7 +28,7 @@ from datetime import datetime, timezone, timedelta
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BJT = timezone(timedelta(hours=8))
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)", "Accept-Encoding": "gzip"}
 
 UNIVERSE = [
     # US (20 flagship stocks & ETFs)
@@ -106,7 +107,10 @@ def fetch_5m(item):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=18) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                raw = resp.read()
+                if resp.headers.get("Content-Encoding") == "gzip" or raw[:2] == b"\x1f\x8b":
+                    raw = gzip.decompress(raw)
+                data = json.loads(raw.decode("utf-8"))
             res = data["chart"]["result"][0]
             meta = res["meta"]
             gmtoff = int(meta.get("gmtoffset", 0))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WorkBuddy Game — 11-Gate Site Parity, Scientific Teaching, Data Integrity & CI Governance Auditor.
+"""WorkBuddy Game — 12-Gate Site Parity, Scientific Teaching, Data Integrity & CI Governance Auditor.
 Compatible with Python 3.6 - 3.12.
 """
 import glob
@@ -140,12 +140,43 @@ def main():
             if "renderCoach(" in at and "empirical:" not in at:
                 failures.append("Gate11(%s/app.js): renderCoach() missing explicit empirical benchmark" % cid)
 
+    # Gate 12: Data-Accuracy, Anti-Truncation, Chart-Height & HTTP/JSON Build Hygiene
+    for p in html_files:
+        rel = os.path.relpath(p, REPO_ROOT)
+        t = read_text(p)
+        if re.search(r"text-overflow\s*:\s*ellipsis", t):
+            failures.append("Gate12(%s): inline text-overflow:ellipsis found" % rel)
+        if re.search(r"height\s*:\s*(4[6-9]\d|[5-9]\d\d)px", t):
+            failures.append("Gate12(%s): overly tall hardcoded chart height >=460px" % rel)
+    for mk in ("A", "HK", "US"):
+        dp = os.path.join(REPO_ROOT, "data", "daily_%s.json" % mk)
+        if os.path.exists(dp):
+            dd = json.loads(read_text(dp))
+            for code, st in (dd.get("stocks") or {}).items():
+                cs, vs = st.get("c") or [], st.get("v") or []
+                run = 0
+                for i in range(1, len(cs)):
+                    if cs[i] == cs[i - 1] and (i >= len(vs) or vs[i] is None or vs[i] <= 0):
+                        run += 1
+                        if run >= 5:
+                            failures.append("Gate12(daily_%s:%s): >=5d suspended zero-volume flat run" % (mk, code))
+                            break
+                    else:
+                        run = 0
+    for bs in sorted(glob.glob(os.path.join(REPO_ROOT, "scripts", "build_*.py"))):
+        bt = read_text(bs)
+        bn = os.path.basename(bs)
+        if "json.dump(" in bt and "allow_nan=False" not in bt:
+            failures.append("Gate12(%s): json.dump missing allow_nan=False" % bn)
+        if "finance.yahoo.com" in bt and "gzip" not in bt:
+            failures.append("Gate12(%s): Yahoo fetch missing Accept-Encoding: gzip" % bn)
+
     if failures:
         print("GAME AUDIT FAILED (%d issues):" % len(failures))
         for f in failures:
             print("  -", f)
         sys.exit(1)
-    print("ALL 11 GAME PARITY & SCIENTIFIC COACH GATES PASSED (%d HTML pages, %d game cards, %d JS files)." % (len(html_files), len(card_ids), len(js_files)))
+    print("ALL 12 GAME PARITY & SCIENTIFIC COACH GATES PASSED (%d HTML pages, %d game cards, %d JS files)." % (len(html_files), len(card_ids), len(js_files)))
 
 
 if __name__ == "__main__":

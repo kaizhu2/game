@@ -1,11 +1,17 @@
 (function () {
   'use strict';
 
-  // Auto-load v4.0 Joint Model (Daily 26f + Intraday 19f) for all games' T0 diagnosis & coaching
+  // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
+    var urls = ['../data/signal_models.json?v=7', './data/signal_models.json?v=7'];
+    if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
+      window.WBFetch.fetchJSON(urls).then(function (d) {
+        if (d && d.daily_20d) MODEL_V4 = d;
+      }).catch(function () {});
+      return;
+    }
     if (typeof fetch !== 'function') return;
-    var urls = ['../data/signal_models.json?v=6', './data/signal_models.json?v=6'];
     (function tryNext(idx) {
       if (idx >= urls.length) return;
       fetch(urls[idx]).then(function (r) {
@@ -173,13 +179,13 @@
       trap: '不要用短期单一牛熊片段无约束拟合权重——短窗过拟合高波风格会在次年遭遇剧烈符号反转。'
     },
     {
-      k: 'GK 低波 × 近 52 周新高 × 反彩票效应 (v4.0)',
-      what: 'Garman-Klass 20D 波动率（低波溢价）、现价/52W 高点比率（强者恒强锚）与 20D 单日最大涨幅（彩票暴涨罚项）构成 v4.0 日K清洗核心。',
+      k: 'GK 低波 × 近 52 周新高 × 反彩票效应 (v4.1)',
+      what: 'Garman-Klass 20D 波动率（低波溢价）、现价/52W 高点比率（强者恒强锚）与 20D 单日最大涨幅（彩票暴涨罚项）构成 v4.1 日K清洗核心。',
       read: '距 52 周新高 <10% 且 GK 波动率低、无单日极端脉冲暴涨的股票，20D 风险调整后胜率与盈亏比显著领先。',
       trap: '把单日暴涨 >8% 的高波彩票股当成“启动信号”追高——2026 全样本外实证 MAX 暴涨因子呈显著负 IC (-0.0977)。'
     },
     {
-      k: '真实 1h 日内微观结构 5 因子 (v4.0 王牌)',
+      k: '真实 1h 日内微观结构 5 因子 (v4.1 王牌)',
       what: '从真实小时线提取：全天站稳 VWAP 时长占比（OOS IC +0.0817）、小时级 OFI 订单流（+0.0745）、收盘相对 VWAP 溢价（+0.0655）、午盘-早盘强度差（+0.0251，三市场全正）与日内效率比 ER。',
       read: '即使仅看纯日内 5 因子，20D 样本外 Rank IC 就高达 +0.0863；机构持续在午盘/尾盘把价格维持在 VWAP 上方是最硬的筹码承接证据。',
       trap: '只看日 K 收盘价涨跌而忽略日内筹码分布——早盘脉冲高开、午盘跌破 VWAP 派发的阳线实为弱结构。'
@@ -805,7 +811,7 @@
       ['ATR 止损 & 关键位', pill('neut', 'ATR14 ' + (setup.atrPct !== null ? setup.atrPct + '%' : '—')), '阻力 ' + setup.res60 + ' / 支撑 ' + setup.sup60 + ' · 多头2×ATR止损 ' + setup.stopLong],
       ['趋势信噪比 & VCP', pill(setup.effTone || 'neut', setup.effLabel || '—'), 'ATR14/60=' + (setup.atrRatio || '—') + 'x' + (setup.vcpBreak ? ' · 🔥 触发VCP缩量放量突破' : ' · 常规波动结构')],
       ['KDJ & 三重共振', pill(setup.triTone || 'neut', setup.triLabel || '—'), 'KDJ(9,3,3) J=' + (setup.kdjJ !== undefined ? setup.kdjJ : '—') + ' · 均线×MACD×OBV协同'],
-      ['GK低波×52W新高 (v4.0)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
+      ['GK低波×52W新高 (v4.1)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
       ['成交额稳定×量价 (v4.1)', pill(setup.amtTone || 'neut', setup.amtLabel || '—'), '20D 成交额波动系数 CV=' + (setup.amtCv20 !== undefined ? setup.amtCv20 : '—') + ' · 量价相关 ' + (setup.pvCorr20 !== undefined ? ((setup.pvCorr20 >= 0 ? '+' : '') + setup.pvCorr20) : '—')],
       ['v4.1 联合模型评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (OOS IC +0.1264)') : '28因子日K+日内联合模型 (OOS IC +0.1264)']
     ];

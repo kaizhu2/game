@@ -322,8 +322,8 @@
     var ofiCls = ofi5m >= 0.18 ? 'sig-bull' : (ofi5m <= -0.18 ? 'sig-bear' : 'sig-neut');
     var rvTag = rv30m <= 0.45 ? ('低波稳健 ' + rv30m.toFixed(2) + '%') : (rv30m >= 1.10 ? ('高波脉冲 ' + rv30m.toFixed(2) + '%') : ('常规波动 ' + rv30m.toFixed(2) + '%'));
     var rvCls = rv30m <= 0.45 ? 'sig-bull' : (rv30m >= 1.10 ? 'sig-warn' : 'sig-neut');
-    rows.push({ k: '5m OFI × 站稳VWAP (v4.0)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.0 1h OOS 王牌因子 IC +0.0817）' });
-    rows.push({ k: '30m 已实现波动 RV (v4.0)', pill: rvTag, cls: rvCls, d: 'v4.1 实证：低 RV + 回踩 VWAP 胜率 49.0% vs 盘中高位追涨仅 38.8%（OOS IC +0.1314）' });
+    rows.push({ k: '5m OFI × 站稳VWAP (v4.1)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.0 1h OOS 王牌因子 IC +0.0817）' });
+    rows.push({ k: '30m 已实现波动 RV (v4.1)', pill: rvTag, cls: rvCls, d: 'v4.1 实证：低 RV + 回踩 VWAP 胜率 49.0% vs 盘中高位追涨仅 38.8%（OOS IC +0.1314）' });
     // v4.1 Past-10D Intraday Memory Flow (strictly from prior completed sessions in stockData)
     var priorSess = (stockData && stockData.sessions) ? stockData.sessions.filter(function (ps) { return ps && ps.d && ps.d < sess.d && ps.c && ps.c.length >= 20; }).slice(-10) : [];
     if (priorSess.length >= 1) {

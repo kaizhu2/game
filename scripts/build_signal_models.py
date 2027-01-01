@@ -17,6 +17,7 @@ Build Final Dual-Timeframe Quantitative Decision Models v2.0 (Strict-PIT IS -> F
 Output (updated_at first key, zero NaN/Infinity):
   - data/signal_models.json
 """
+import gzip
 import json
 import math
 import os
@@ -35,7 +36,7 @@ if SCRIPTS_DIR not in sys.path:
 from build_intraday_data import UNIVERSE as INTRA_UNI, fetch_5m
 
 BJT = timezone(timedelta(hours=8))
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)", "Accept-Encoding": "gzip"}
 
 
 def ema_arr(x, p):
@@ -176,18 +177,28 @@ def fetch_daily_1y(ysym):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=15) as resp:
-                d = json.loads(resp.read().decode("utf-8"))
+                raw = resp.read()
+                if resp.headers.get("Content-Encoding") == "gzip" or raw[:2] == b"\x1f\x8b":
+                    raw = gzip.decompress(raw)
+                d = json.loads(raw.decode("utf-8"))
             res = d["chart"]["result"][0]
             gmtoff = int(res["meta"].get("gmtoffset", 0))
             ts = res.get("timestamp") or []
             q = res["indicators"]["quote"][0]
+            adj_arr = ((res.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose") or []
             rows = []
             for i, t in enumerate(ts):
                 o, h, l, c, v = q["open"][i], q["high"][i], q["low"][i], q["close"][i], q["volume"][i]
-                if o is None or h is None or l is None or c is None or c <= 0:
+                ac = adj_arr[i] if i < len(adj_arr) and adj_arr[i] is not None else c
+                if o is None or h is None or l is None or c is None or ac is None or c <= 0 or ac < 1.0:
+                    continue
+                fac = float(ac) / float(c)
+                ao, ah, al, ac_f = float(o) * fac, float(h) * fac, float(l) * fac, float(ac)
+                v_f = float(v or 0.0)
+                if rows and abs(ac_f - rows[-1][4]) < 1e-9 and v_f <= 0:
                     continue
                 dstr = datetime.fromtimestamp(t + gmtoff, timezone.utc).strftime("%Y-%m-%d")
-                rows.append((dstr, float(o), float(h), float(l), float(c), float(v or 0.0)))
+                rows.append((dstr, ao, max(ah, ao, ac_f), min(al, ao, ac_f), ac_f, v_f))
             return rows
         except Exception:
             time.sleep(0.3)

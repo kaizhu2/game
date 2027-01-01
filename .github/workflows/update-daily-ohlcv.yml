@@ -27,9 +27,13 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build 5Y daily OHLCV candlestick shards
+      - name: Install numpy
+        run: pip install --quiet numpy
+
+      - name: Build 5Y daily OHLCV candlestick shards & refresh signal models
         run: |
           python3 scripts/build_daily_ohlcv.py
+          python3 scripts/build_signal_models.py
           python3 scripts/l1_governance.py
           python3 scripts/audit_site_parity.py
 

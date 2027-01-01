@@ -256,10 +256,14 @@ def fetch_one(item):
             if len(bars) < 200:
                 return None
 
-            # Reject >=4x / <=0.25x single-bar cliffs and full-prefix pre-IPO glitches
+            # Reject <1.0 penny bars, suspended zero-volume flat bars, and >=4x / <=0.25x single-bar cliffs
             clean = []
             for b in bars:
+                if b[4] < 1.0:
+                    continue
                 if clean:
+                    if b[4] == clean[-1][4] and b[5] <= 0:
+                        continue
                     ratio = b[4] / clean[-1][4]
                     if ratio >= 4.0 or ratio <= 0.25:
                         continue

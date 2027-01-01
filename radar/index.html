@@ -60,7 +60,7 @@
 .fc-row{display:grid;grid-template-columns:172px 1fr 66px;gap:8px;align-items:center;font-size:11.5px;padding:3px 0;border-bottom:1px dashed var(--line2)}
 @media(max-width:640px){.fc-row{grid-template-columns:132px 1fr 58px}}
 .fc-row:last-child{border-bottom:none}
-.fc-name{font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-name{font-weight:600;color:var(--ink);white-space:normal;overflow-wrap:break-word}
 .fc-bar-wrap{height:8px;border-radius:999px;background:var(--panel2);position:relative;overflow:hidden}
 .fc-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
 .fc-fill{position:absolute;top:0;bottom:0;border-radius:999px}
@@ -149,7 +149,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
         <button class="btn-sm on" data-dind="stop" type="button">2×ATR 止损线</button>
       </div>
     </div>
-    <div id="chartDaily" class="chart-main" style="height:460px"></div>
+    <div id="chartDaily" class="chart-main" style="height:420px"></div>
     <div id="dailySignalPanel" class="sig-panel">加载日 K 20D 模型预测中…</div>
   </div>
 
@@ -174,7 +174,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
       </label>
       <button id="btnScrubNow" class="btn-sm" type="button">回到最新</button>
     </div>
-    <div id="chartIntraday" class="chart-main" style="height:490px"></div>
+    <div id="chartIntraday" class="chart-main" style="height:420px"></div>
     <div id="intraSignalPanel" class="sig-panel">加载日内分时融合模型预测中…</div>
   </div>
 
