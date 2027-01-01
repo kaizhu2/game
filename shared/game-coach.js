@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=14', './data/signal_models.json?v=14'];
+    var urls = ['../data/signal_models.json?v=15', './data/signal_models.json?v=15'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
@@ -108,8 +108,8 @@
       fit: '适用：同板块龙头与二线标的分化期（强弱剪刀差持续扩大）。失效：极端超跌低质股在政策/流动性反转时出现短期逼空切换。'
     },
     ern_pead: {
-      name: 'v4.8 财报前四维实证（量价拥挤 + 波动/期权IV曲面 + 卖方一致预期 + PEAD漂移）',
-      stat: '2,226 宗美/港/A 5年纯PIT财报（2026盲测 n=456）：波动爆炸模型 OOS IC +0.386（Q5 5日均幅 11.4% / ≥8%概率 54.3% vs Q1 仅 3.3% / 5.5%）；T+1 方向模型 OOS IC +0.116（期权组 +0.131，Q1 拥挤脉冲组次日下跌胜率 62.6%、均跌 -1.77%）；T+5 方向融入卖方目标价修正与期权偏度后 OOS 升至 +0.052（美股 +0.128）。',
+      name: 'v4.9 财报前五维实证（量价拥挤 + 波动/期权曲面 + 卖方预期 + 做空/两融 + ROE基本面动能）',
+      stat: '2,226 宗美/港/A 5年纯PIT财报（2026盲测 n=456）：波动爆炸模型 OOS IC +0.386（Q5 5日均幅 11.4% / ≥8%概率 54.3% vs Q1 仅 3.3% / 5.5%）；T+1 方向模型 OOS IC 升至 +0.123（期权组 +0.138，美 +0.151 / 港 +0.108 / A +0.052 三市场全正）；T+5 方向 OOS 升至 +0.059（美股 +0.145）；波动爆炸模型 OOS IC +0.385（A股升至 +0.379）。',
       fit: '卖方绩前 1M 突击上调目标价（OOS -0.104）与绩前量能/短期波动脉冲（RV5/20、VRP）是「见光死」核心诱因；低预期折价空间（TP/PX）+ 低波清洁筹码 + 高防守偏度（Skew）更易走出绩后正向修复。'
     },
     sprint_timing: {
@@ -1411,6 +1411,18 @@
     var opt_pcr = (isFinite(o0.optPcr) && o0.optPcr > 0) ? _clamp(o0.optPcr, 0.2, 2.5) : null;
     var opt_pcr_chg1m = isFinite(o0.optPcrChg1m) ? _clamp(o0.optPcrChg1m, -0.8, 0.8) : null;
 
+    var maxRet20 = 0;
+    for (var km = Math.max(1, t0Idx - 19); km <= t0Idx; km++) {
+      if (c[km - 1] > 0) { var drk = (c[km] / c[km - 1] - 1) * 100; if (drk > maxRet20) maxRet20 = drk; }
+    }
+    var pre_max_ret20 = _clamp(maxRet20, 0, 25);
+    var hi250 = 0;
+    for (var kh = Math.max(0, t0Idx - 249); kh <= t0Idx; kh++) if (h[kh] > hi250) hi250 = h[kh];
+    var pre_hi250_prox = hi250 > 0 ? _clamp(c0 / hi250, 0.3, 1.0) : 0.85;
+    var fa_roe_chg = isFinite(o0.roeChg) ? _clamp(o0.roeChg, -15, 15) : null;
+    var si_short_pct = (isFinite(o0.siPct) && o0.siPct >= 0) ? _clamp(o0.siPct, 0, 25) : null;
+    var si_rz_pct = (isFinite(o0.rzPct) && o0.rzPct >= 0) ? _clamp(o0.rzPct, 0, 15) : null;
+
     var raw = [
       pre_vol5_20, pre_vol10_60, pre_ret60, pre_amihud20,
       pre_gk20, pre_hist_ern_move, pre_boll_bw, pre_atr_rat,
@@ -1418,7 +1430,8 @@
       pre_iv30, pre_vrp, pre_iv_chg4w, pre_iv_pct1y,
       lag_r1w,
       eeo_tp_upside, eeo_tp_rev1m, eeo_buy_rat, eeo_fwd_pe,
-      opt_sk, opt_pcr, opt_pcr_chg1m
+      opt_sk, opt_pcr, opt_pcr_chg1m,
+      fa_roe_chg, si_short_pct, si_rz_pct, pre_max_ret20, pre_hi250_prox
     ];
     var zs = [];
     var nF = Math.min(raw.length, mod.mu.length, mod.sd.length);
@@ -1470,7 +1483,8 @@
     }
 
     return {
-      version: '4.8.0', market: o0.market || 'ALL',
+      version: '4.9.0', market: o0.market || 'ALL',
+      roeChg: fa_roe_chg !== null ? +fa_roe_chg.toFixed(1) : null, siPct: si_short_pct !== null ? +si_short_pct.toFixed(2) : null, rzPct: si_rz_pct !== null ? +si_rz_pct.toFixed(2) : null,
       hasIv: hasIv, hasEeo: hasEeo,
       iv30: hasIv ? +pre_iv30.toFixed(1) : null,
       vrp: hasIv ? +pre_vrp.toFixed(1) : null,
