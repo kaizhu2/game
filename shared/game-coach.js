@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=16', './data/signal_models.json?v=16'];
+    var urls = ['../data/signal_models.json?v=17', './data/signal_models.json?v=17'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
@@ -1323,7 +1323,23 @@
   // Shared v4.8 Pre-Earnings 4-Pillar Model Evaluator (22f: Price/Vol + Realized Vol + 5Y Options IV/Skew/PCR + 5Y EEO Consensus)
   function evaluateEarningsPre(ohlc, vols, t0Idx, opts) {
     if (!MODEL_V4 || !MODEL_V4.earnings_pre || !ohlc || t0Idx < 60 || t0Idx >= ohlc.length) return null;
-    var mod = MODEL_V4.earnings_pre;
+    var baseMod = MODEL_V4.earnings_pre;
+    var mod = baseMod, horizonKey = 'd0_static', horizonLabel = 'D-0 财报前夕模型 (v4.9.1)', isRolling = false;
+    if (opts && isFinite(opts.horizonDays) && MODEL_V4.earnings_radar && MODEL_V4.earnings_radar.horizons) {
+      var hd = Math.max(0, Number(opts.horizonDays));
+      var hs = MODEL_V4.earnings_radar.horizons;
+      var pickKey = hd <= 3 ? 'd0' : (hd <= 10 ? 'd5' : (hd <= 22 ? 'd15' : 'd30'));
+      if (hs[pickKey]) {
+        var hObj = hs[pickKey];
+        mod = {
+          mu: hObj.mu, sd: hObj.sd, features: baseMod.features, feat_meta: baseMod.feat_meta,
+          direction_1d: hObj.direction_1d, direction_5d: hObj.direction_5d, volatility_5d: hObj.volatility_5d
+        };
+        horizonKey = pickKey;
+        horizonLabel = hObj.label || pickKey;
+        isRolling = true;
+      }
+    }
     var o = [], h = [], l = [], c = [], v = [];
     for (var i = 0; i <= t0Idx; i++) {
       var b = ohlc[i];
@@ -1483,7 +1499,9 @@
     }
 
     return {
-      version: '4.9.1', market: o0.market || 'ALL',
+      version: isRolling ? '5.0.0' : '4.9.1', isRolling: isRolling, horizonKey: horizonKey, horizonLabel: horizonLabel,
+      oosIc1d: mod.direction_1d ? mod.direction_1d.oos_ic : 0.122, oosIc5d: mod.direction_5d ? mod.direction_5d.oos_ic : 0.056, oosIcVol: mod.volatility_5d ? mod.volatility_5d.oos_ic : 0.384,
+      market: o0.market || 'ALL',
       roeChg: fa_roe_chg !== null ? +fa_roe_chg.toFixed(1) : null, siPct: si_short_pct !== null ? +si_short_pct.toFixed(2) : null, rzPct: si_rz_pct !== null ? +si_rz_pct.toFixed(2) : null,
       hasIv: hasIv, hasEeo: hasEeo,
       iv30: hasIv ? +pre_iv30.toFixed(1) : null,

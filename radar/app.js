@@ -1961,15 +1961,15 @@
       var lastDt = db.d[t0Idx], lastPx = db.c[t0Idx];
       var ernRows = (ERN_CACHE.ern[sym.mkt] && ERN_CACHE.ern[sym.mkt][sym.code]) || [];
       var nextInfo = estimateNextEarningsDate(ernRows, lastDt);
+      var dDiff = Math.max(1, Math.round((new Date(nextInfo.date + 'T00:00:00Z') - new Date(lastDt + 'T00:00:00Z')) / 86400000));
+      var bizDiff = Math.max(0, Math.round(dDiff * 5 / 7));
       var ernOpts = buildRadarErnOpts(sym, db, ernRows);
+      ernOpts.horizonDays = bizDiff;
       var ev = (window.WBCoach && WBCoach.evaluateEarningsPre) ? WBCoach.evaluateEarningsPre(ohlc, db.v, t0Idx, ernOpts) : null;
       if (!ev) {
         panel.innerHTML = '财报模型尚未就绪，请稍后刷新。';
         return;
       }
-
-      // Compute calendar days to expected earnings release
-      var dDiff = Math.max(1, Math.round((new Date(nextInfo.date + 'T00:00:00Z') - new Date(lastDt + 'T00:00:00Z')) / 86400000));
       if (cdEl) cdEl.textContent = nextInfo.label + '：' + nextInfo.date + '（约 ' + dDiff + ' 天后）';
       if (titleEl) titleEl.textContent = '三、' + sym.name + ' (' + sym.code + ') 下季财报实时预判（T+1 / T+5 涨跌概率 · 虚线=预计业绩日）';
 
@@ -2090,13 +2090,14 @@
           }).join('')
         : '<div class="combo-chip"><span>暂无该标的历史季报记录，模型已按纯量价 + 波动结构实时打分。</span></div>';
 
-      var alertHtml = ev.alert
+      var farNote = ev.horizonKey === 'd30' ? '<div class="combo-chip"><span><b>ℹ 远期窗口提示 (D-23+)</b> · 距业绩发布尚远，T+1 方向置信度偏低（当前以 ±' + ev.avgAbs5d.toFixed(1) + '% 波动走廊为主，临近前10日再刷新看方向）</span></div>' : '';
+      var alertHtml = farNote + (ev.alert
         ? '<div class="combo-chip ' + (ev.alert.tone === 'bull' ? 'sniper-bull' : 'sniper-bear') + '"><span style="font-weight:800">' + ev.alert.tag + '</span><span>' + ev.alert.desc + '</span></div>'
-        : '<div class="combo-chip"><span><b>当前财报前形态常规</b> · 未触发极端拥挤/暴动雷区标签</span><span>可结合 T+1 / T+5 概率控制仓位</span></div>';
+        : '<div class="combo-chip"><span><b>当前财报前形态常规</b> · 未触发极端拥挤/暴动雷区标签</span><span>可结合 T+1 / T+5 概率控制仓位</span></div>');
 
       panel.innerHTML =
         '<div class="sig-top">' +
-          '<span class="tier-badge ' + tierCls + '">v4.9.1 财报预判 · T+1 ' + ev.dirLabel + '</span>' +
+          '<span class="tier-badge ' + tierCls + '">v5.0 滚动模型 [' + (ev.horizonLabel || 'D-0') + '] · T+1 ' + ev.dirLabel + '</span>' +
           '<span class="tier-badge tier-q' + (6 - ev.volQ) + '">波动 ' + ev.volLabel + '</span>' +
           '<div class="prob-kpis">' +
             '<div class="pk"><div class="pkl">绩后 T+1 上涨概率</div><div class="pkv" style="color:' + col1 + '">' + ev.win1d.toFixed(1) + '% <span style="font-size:11px;font-weight:600">(' + sgn(ev.avg1d) + ')</span></div></div>' +
@@ -2106,7 +2107,7 @@
           '</div>' +
         '</div>' +
         '<div class="sig-grid">' +
-          '<div class="sig-box"><h4><span>五维严格 PIT 因子体检（含真实披露延迟）</span><span style="font-weight:600;color:var(--ink3)">OOS T+1 +0.122 / 波动 +0.384</span></h4>' +
+          '<div class="sig-box"><h4><span>五维严格 PIT 因子体检（含真实披露延迟）</span><span style="font-weight:600;color:var(--ink3)">本提前期 OOS: T+1 ' + (ev.oosIc1d >= 0 ? '+' : '') + ev.oosIc1d.toFixed(3) + ' / 波动 +' + ev.oosIcVol.toFixed(3) + '</span></h4>' +
             '<div class="plan-grid">' +
               '<div class="plan-cell"><div class="pl">期权隐波与曲面 (d &lt; T0)</div><div class="pv">' + (ev.hasIv ? ('IV30 ' + ev.iv30 + '% · VRP ' + (ev.vrp >= 0 ? '+' : '') + ev.vrp + '%') : ('RV5/20 ' + ev.rv5_20 + 'x')) + '</div><div class="ps">' + (ev.hasIv ? ('1Y分位 ' + (ev.ivPct1y !== null ? ev.ivPct1y + '%' : '—') + (ev.optSk !== null ? ' · Skew ' + ev.optSk + '%' : '') + (ev.optPcr !== null ? ' · PCR ' + ev.optPcr : '')) : '无期权市场自动以波动期限结构锚定') + '</div></div>' +
               '<div class="plan-cell"><div class="pl">卖方一致预期 (PIT上月末)</div><div class="pv">' + (ev.hasEeo ? ('目标价空间 ' + (ev.tpUpside !== null ? ((ev.tpUpside >= 0 ? '+' : '') + ev.tpUpside + '%') : '—')) : '无月度覆盖') + '</div><div class="ps">' + (ev.hasEeo ? ('1M目标价 ' + (ev.tpRev1m !== null ? ((ev.tpRev1m >= 0 ? '+' : '') + ev.tpRev1m + '%') : '—') + ' · 买入 ' + (ev.buyRat !== null ? ev.buyRat + '%' : '—') + ' · PE ' + (ev.fwdPe !== null ? ev.fwdPe + 'x' : '—')) : '按中性预期锚定') + '</div></div>' +
@@ -2234,7 +2235,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=16'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=17'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
