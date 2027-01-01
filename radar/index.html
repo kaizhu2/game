@@ -149,6 +149,15 @@ details.method-fold summary::-webkit-details-marker{display:none}
         <button class="btn-sm on" data-dind="stop" type="button">2×ATR 止损线</button>
       </div>
     </div>
+    <div class="scrub-bar" id="dailyScrubBar">
+      <span style="font-weight:700;color:var(--blue)">📅 日 K 时间滑块：</span>
+      <input id="dailyScrubRange" type="range" min="65" max="260" value="260">
+      <span id="dailyScrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;min-width:130px">最新交易日</span>
+      <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--ink2)">
+        <input id="chkDailyVerify" type="checkbox" checked> 回放时显示事后 20D 真实走势对照
+      </label>
+      <button id="btnDailyScrubNow" class="btn-sm" type="button">回到最新</button>
+    </div>
     <div id="chartDaily" class="chart-main" style="height:420px"></div>
     <div id="dailySignalPanel" class="sig-panel">加载日 K 20D 模型预测中…</div>
   </div>

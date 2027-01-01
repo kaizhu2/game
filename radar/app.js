@@ -20,6 +20,8 @@
     dailyBars: null,
     intraSess: null,
     intraSessions: null,
+    dailyScrubIdx: null,
+    showDailyVerify: true,
     scrubIdx: null,
     showVerify: true,
     dailyPrefs: { ma: true, boll: true, macd: true, rsi: true, stop: true },
@@ -1044,17 +1046,39 @@
     adv.innerHTML = aTxt;
   }
 
+  function sliceDailyBars(bars, endIdx) {
+    if (!bars) return null;
+    var k = clamp(endIdx, 0, bars.c.length - 1) + 1;
+    return {
+      source: bars.source, name: bars.name,
+      d: bars.d.slice(0, k), o: bars.o.slice(0, k), h: bars.h.slice(0, k),
+      l: bars.l.slice(0, k), c: bars.c.slice(0, k), v: bars.v.slice(0, k)
+    };
+  }
+
   function renderDailyChart() {
     var bars = state.dailyBars, dE = state.lastDailyEval;
     if (!bars || !dE) return;
     var ch = getChart('chartDaily');
     if (!ch) return;
-    var n = bars.c.length, st = Math.max(0, n - 120);
-    var dts = bars.d.slice(st), o = bars.o.slice(st), h = bars.h.slice(st), l = bars.l.slice(st), c = bars.c.slice(st), v = bars.v.slice(st);
-    var m5 = dE.ma5.slice(st), m20 = dE.ma20.slice(st), m60 = dE.ma60.slice(st);
-    var bUp = dE.boll.up.slice(st), bDn = dE.boll.dn.slice(st);
-    var dif = dE.macd.dif.slice(st), dea = dE.macd.dea.slice(st), hist = dE.macd.hist.slice(st);
-    var rsi = dE.rsi.slice(st);
+    var n = bars.c.length;
+    var lim = clamp(state.dailyScrubIdx === null ? (n - 1) : state.dailyScrubIdx, Math.min(65, n - 1), n - 1);
+    var isHist = lim < n - 1;
+    var fwdEnd = isHist ? Math.min(n - 1, lim + 20) : lim;
+    var drawTo = (isHist && state.showDailyVerify) ? fwdEnd : lim;
+    var st = Math.max(0, lim - 119);
+    var dts = bars.d.slice(st, drawTo + 1), o = bars.o.slice(st, drawTo + 1), h = bars.h.slice(st, drawTo + 1), l = bars.l.slice(st, drawTo + 1), c = bars.c.slice(st, drawTo + 1), v = bars.v.slice(st, drawTo + 1);
+    var padN = Math.max(0, drawTo - lim);
+    function padNull(arr) {
+      var sl = arr.slice(st);
+      if (padN > 0) sl = sl.concat(new Array(padN).fill(null));
+      return sl;
+    }
+    var m5 = padNull(dE.ma5), m20 = padNull(dE.ma20), m60 = padNull(dE.ma60);
+    var bUp = padNull(dE.boll.up), bDn = padNull(dE.boll.dn);
+    var dif = padNull(dE.macd.dif), dea = padNull(dE.macd.dea), hist = padNull(dE.macd.hist);
+    var rsi = padNull(dE.rsi);
+    var limRel = lim - st;
 
     var dark = isDark(), ud = chartUpDown();
     var ink = dark ? '#d8dee9' : '#3d4750';
@@ -1101,9 +1125,17 @@
       ml.push({ yAxis: dE.stopLong, lineStyle: { type: 'dashed', color: '#dc2626', width: 1.2 }, label: { show: true, position: 'insideEndBottom', formatter: '2×ATR止损 ' + dE.stopLong.toFixed(2), color: '#dc2626', fontSize: 10 } });
       ml.push({ yAxis: dE.targetLong, lineStyle: { type: 'dotted', color: '#12874a', width: 1.1 }, label: { show: true, position: 'insideEndTop', formatter: '3×ATR目标 ' + dE.targetLong.toFixed(2), color: '#12874a', fontSize: 10 } });
     }
+    var maD = [];
+    if (isHist) {
+      ml.push({ xAxis: limRel, lineStyle: { type: 'dashed', color: '#2b5f8a', width: 1.5 }, label: { show: true, position: 'insideStartTop', formatter: 'T0 ' + bars.d[lim], color: '#2b5f8a', fontSize: 10, fontWeight: 700 } });
+      if (state.showDailyVerify && drawTo > lim) {
+        var fwdR = dE.actualFwdRet || 0;
+        maD.push([{ xAxis: limRel, itemStyle: { color: fwdR >= 0 ? 'rgba(18,135,74,0.08)' : 'rgba(200,50,43,0.08)' } }, { xAxis: dts.length - 1 }]);
+      }
+    }
 
     var series = [
-      { name: '日K', type: 'candlestick', xAxisIndex: 0, yAxisIndex: 0, data: ohlc, itemStyle: { color: ud.up, color0: ud.dn, borderColor: ud.up, borderColor0: ud.dn, borderWidth: 1.1 }, markLine: ml.length ? { silent: true, symbol: 'none', data: ml } : undefined },
+      { name: '日K', type: 'candlestick', xAxisIndex: 0, yAxisIndex: 0, data: ohlc, itemStyle: { color: ud.up, color0: ud.dn, borderColor: ud.up, borderColor0: ud.dn, borderWidth: 1.1 }, markLine: ml.length ? { silent: true, symbol: 'none', data: ml } : undefined, markArea: maD.length ? { silent: true, data: maD } : undefined },
       { name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: vBars, barMaxWidth: 10 }
     ];
     if (pr.ma) {
@@ -1141,7 +1173,7 @@
       series: series
     }, true);
 
-    document.getElementById('dailyTitle').textContent = '一、实时日 K 线走势（截至 ' + dts[dts.length - 1] + ' · ' + bars.source + '）';
+    document.getElementById('dailyTitle').textContent = isHist ? ('一、历史日 K 回放（T0 截点 ' + bars.d[lim] + (state.showDailyVerify && drawTo > lim ? (' · 对照至 ' + bars.d[drawTo]) : '') + ' · ' + bars.source + '）') : ('一、实时日 K 线走势（截至 ' + bars.d[lim] + ' · ' + bars.source + '）');
   }
 
   function renderFactorBarsHtml(contribs, maxItems) {
@@ -1182,7 +1214,17 @@
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
     var bDnLast = dE.boll.dn[dE.boll.dn.length - 1];
 
+    var verifyBanner = '';
+    if (dE.isHist && state.showDailyVerify && dE.actualFwdRet !== null && dE.actualFwdDays > 0) {
+      var vCol = dE.actualFwdRet >= 0 ? ud.up : ud.dn;
+      var hitTxt = (dE.calProb >= 50 && dE.actualFwdRet > 0) || (dE.calProb < 50 && dE.actualFwdRet <= 0) ? '✅ 方向一致' : '⚠️ 方向偏离';
+      verifyBanner = '<div class="combo-chip ' + (dE.actualFwdRet >= 0 ? 'hit-bull' : 'hit-bear') + '" style="margin-bottom:8px">' +
+        '<span><b>🔎 事后真实走势对照</b>（T0 ' + dE.t0Date + ' → T+' + dE.actualFwdDays + 'D ' + dE.fwdDate + '）</span>' +
+        '<span style="font-weight:800;color:' + vCol + '">实际涨跌 ' + fmtSgn(dE.actualFwdRet, 2, '%') + ' · ' + hitTxt + '</span>' +
+      '</div>';
+    }
     el.innerHTML =
+      verifyBanner +
       '<div class="sig-top">' +
         '<span class="tier-badge ' + dE.tier.cls + '">日K 未来 20D：' + dE.tier.label + '</span>' +
         '<div class="prob-kpis">' +
@@ -1441,6 +1483,49 @@
       '</div>';
   }
 
+  function updateDailyScrubAndRedraw() {
+    var bars = state.dailyBars;
+    if (!bars || bars.c.length < 65) {
+      state.lastDailyEval = null;
+      document.getElementById('dailySignalPanel').innerHTML = '日 K 数据不足（需至少 65 个交易日）';
+      return;
+    }
+    var n = bars.c.length;
+    var minIdx = Math.min(65, n - 1);
+    var lim = clamp(state.dailyScrubIdx === null ? (n - 1) : state.dailyScrubIdx, minIdx, n - 1);
+    state.dailyScrubIdx = lim;
+    var rng = document.getElementById('dailyScrubRange');
+    if (rng) { rng.min = minIdx; rng.max = n - 1; rng.value = lim; }
+    var lbl = document.getElementById('dailyScrubLabel');
+    if (lbl) lbl.textContent = (lim === n - 1) ? ('最新 ' + bars.d[lim]) : ('回放 ' + bars.d[lim] + ' / ' + bars.d[n - 1]);
+
+    var isHist = lim < n - 1;
+    var subBars = isHist ? sliceDailyBars(bars, lim) : bars;
+    var liveIntraArg = (!isHist && state.intraSess && state.scrubIdx === state.intraSess.t.length - 1) ? state.lastIntraEval : null;
+    var dE = evaluateDaily20D(subBars, liveIntraArg);
+    if (dE) {
+      dE.lim = lim;
+      dE.isHist = isHist;
+      dE.t0Date = bars.d[lim];
+      if (isHist) {
+        var fwdEnd = Math.min(n - 1, lim + 20);
+        dE.actualFwdDays = fwdEnd - lim;
+        dE.fwdDate = bars.d[fwdEnd];
+        dE.actualFwdRet = bars.c[lim] > 0 ? ((bars.c[fwdEnd] / bars.c[lim] - 1) * 100) : null;
+      } else {
+        dE.actualFwdDays = 0;
+        dE.fwdDate = bars.d[lim];
+        dE.actualFwdRet = null;
+      }
+    }
+    state.lastDailyEval = dE;
+    if (dE) {
+      renderDailyChart();
+      renderDailySignalPanel();
+    }
+    renderResonanceBanner();
+  }
+
   function updateScrubAndRedraw() {
     var sess = state.intraSess;
     if (!sess) return;
@@ -1456,7 +1541,7 @@
     var dCtx = state.lastDailyEval ? state.lastDailyEval.ctxForIntraday : null;
     state.lastIntraEval = evaluateIntradayFusion(sess, lim, dCtx);
     // Re-score Daily 20D with live intraday close-strength fusion when viewing latest bar!
-    if (state.dailyBars && lim === n - 1) {
+    if (state.dailyBars && lim === n - 1 && (state.dailyScrubIdx === null || state.dailyScrubIdx === state.dailyBars.c.length - 1)) {
       state.lastDailyEval = evaluateDaily20D(state.dailyBars, state.lastIntraEval);
       renderDailySignalPanel();
     }
@@ -1510,9 +1595,9 @@
       state.dailyBars = cached.dailyBars;
       state.intraSess = cached.intraSess;
       state.intraSessions = cached.intraSessions || null;
+      state.dailyScrubIdx = state.dailyBars ? (state.dailyBars.c.length - 1) : null;
       state.scrubIdx = state.intraSess ? (state.intraSess.t.length - 1) : null;
-      state.lastDailyEval = state.dailyBars ? evaluateDaily20D(state.dailyBars, null) : null;
-      if (state.dailyBars && state.lastDailyEval) { renderDailyChart(); renderDailySignalPanel(); }
+      if (state.dailyBars) updateDailyScrubAndRedraw();
       if (state.intraSess) updateScrubAndRedraw();
       else { state.lastIntraEval = null; renderResonanceBanner(); }
       return;
@@ -1537,14 +1622,14 @@
         else if (dBars && dBars.name) sym.name = dBars.name;
         mergeQuoteIntoDaily(dBars, q);
         state.dailyBars = dBars;
-        state.lastDailyEval = dBars ? evaluateDaily20D(dBars, state.lastIntraEval) : null;
-        if (dBars && state.lastDailyEval) {
-          renderDailyChart();
-          renderDailySignalPanel();
+        state.dailyScrubIdx = dBars ? (dBars.c.length - 1) : null;
+        if (dBars) {
+          updateDailyScrubAndRedraw();
         } else {
+          state.lastDailyEval = null;
           document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
+          renderResonanceBanner();
         }
-        renderResonanceBanner();
       } catch (err) {
         console.error('[Radar] Daily render error:', err);
         document.getElementById('dailySignalPanel').innerHTML = '日 K 渲染异常：' + (err && err.message ? err.message : String(err));
@@ -1656,6 +1741,29 @@
         renderIntradayChart();
       };
     });
+
+    var dRng = document.getElementById('dailyScrubRange');
+    if (dRng) {
+      dRng.addEventListener('input', function (e) {
+        state.dailyScrubIdx = parseInt(e.target.value, 10);
+        updateDailyScrubAndRedraw();
+      });
+    }
+    var dChk = document.getElementById('chkDailyVerify');
+    if (dChk) {
+      dChk.addEventListener('change', function (e) {
+        state.showDailyVerify = !!e.target.checked;
+        if (state.dailyBars) { renderDailyChart(); renderDailySignalPanel(); }
+      });
+    }
+    var dNow = document.getElementById('btnDailyScrubNow');
+    if (dNow) {
+      dNow.onclick = function () {
+        if (!state.dailyBars) return;
+        state.dailyScrubIdx = state.dailyBars.c.length - 1;
+        updateDailyScrubAndRedraw();
+      };
+    }
 
     document.getElementById('scrubRange').addEventListener('input', function (e) {
       state.scrubIdx = parseInt(e.target.value, 10);
