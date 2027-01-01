@@ -3,7 +3,7 @@
 WorkBuddy Game — 5Y Real Daily OHLCV Candlestick Dataset Builder.
 Fetches total-return adjusted daily OHLCV (Yahoo Finance v8 with gzip + adjclose scaling)
 for ~150 liquid US / HK / A-share flagship & high-beta stocks used by all candlestick games
-(quiz, knife, sprint, diamond, wordle).
+(quiz, knife, diamond).
 
 Enforces WorkBuddy Financial Data Fetching standards:
 - Accept-Encoding: gzip on Yahoo Finance v8

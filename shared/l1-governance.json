@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-01 16:13",
+  "updated_at": "2027-01-01 16:21",
   "schema_version": "1.1",
   "health": {
     "quiz": {
@@ -30,22 +30,8 @@
       "updated_at": "2027-01-01 13:22",
       "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
     },
-    "sprint": {
-      "title": "60 秒穿越牛熊",
-      "status": "ok",
-      "cadence": "weekly",
-      "updated_at": "2027-01-01 13:22",
-      "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
-    },
     "diamond": {
       "title": "钻石手 vs 纸手测试",
-      "status": "ok",
-      "cadence": "weekly",
-      "updated_at": "2027-01-01 13:22",
-      "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
-    },
-    "wordle": {
-      "title": "财务破案 Stock Wordle",
       "status": "ok",
       "cadence": "weekly",
       "updated_at": "2027-01-01 13:22",
