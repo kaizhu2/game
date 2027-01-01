@@ -36,7 +36,7 @@
     var off = rec.i * nD;
     var idx = -1;
     for (var j = 0; j < state.ivDates.length; j++) {
-      if (state.ivDates[j] <= t0Dt) idx = j;
+      if (state.ivDates[j] < t0Dt) idx = j;
       else break;
     }
     if (idx < 0) return null;
@@ -80,7 +80,7 @@
     if (!rec || !rec.d || !t0Dt) return null;
     var idx = -1;
     for (var i = 0; i < rec.d.length; i++) {
-      if (rec.d[i] <= t0Dt) idx = i;
+      if (rec.d[i] < t0Dt) idx = i;
       else break;
     }
     if (idx < 1) return null;
@@ -94,11 +94,19 @@
   }
 
 
+  function shiftDaysISO(iso, deltaDays) {
+    var d = new Date(iso + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + deltaDays);
+    return d.toISOString().slice(0, 10);
+  }
   function getPitSi(mkt, code, t0Dt) {
     var rec = state.siMap[mkt] && state.siMap[mkt][code];
     if (!rec || !rec.d || !t0Dt) return null;
+    // Strict real-world disclosure lag: US FINRA -12d, HK SFC -8d, A-share T+1 -2d
+    var lagDays = mkt === 'US' ? -12 : (mkt === 'HK' ? -8 : -2);
+    var cutoff = shiftDaysISO(t0Dt, lagDays);
     var idx = -1;
-    for (var i = 0; i < rec.d.length; i++) { if (rec.d[i] <= t0Dt) idx = i; else break; }
+    for (var i = 0; i < rec.d.length; i++) { if (rec.d[i] <= cutoff) idx = i; else break; }
     if (idx < 0) return null;
     function gv(k) { var a = rec[k]; return (a && idx < a.length && a[idx] !== null && isFinite(a[idx])) ? Number(a[idx]) : null; }
     return { siPct: gv('si'), rzPct: gv('rz') };
@@ -109,12 +117,20 @@
     return (m.length === 2 && !isNaN(m[0]) && !isNaN(m[1][0])) ? (Number(m[0]) * 10 + Number(m[1][0])) : 0;
   }
 
-  function getPitFa(mkt, code, curP) {
+  function qEndPlus60ISO(qk) {
+    var yr = Math.floor(qk / 10), q = qk % 10;
+    var md = q === 1 ? '-03-31' : (q === 2 ? '-06-30' : (q === 3 ? '-09-30' : '-12-31'));
+    return shiftDaysISO(yr + md, 60);
+  }
+  function getPitFa(mkt, code, curP, t0Dt) {
     var rec = state.faMap[mkt] && state.faMap[mkt][code];
     var ck = qKey(curP);
-    if (!rec || !rec.q || !ck) return null;
+    if (!rec || !rec.q || !ck || !t0Dt) return null;
     var idx = -1;
-    for (var i = 0; i < rec.q.length; i++) { if (qKey(rec.q[i]) < ck) idx = i; else break; }
+    for (var i = 0; i < rec.q.length; i++) {
+      var qk = qKey(rec.q[i]);
+      if (qk < ck && qEndPlus60ISO(qk) <= t0Dt) idx = i;
+    }
     if (idx < 1) return null;
     var a = rec.roe;
     if (!a || a[idx] === null || a[idx - 1] === null || !isFinite(a[idx]) || !isFinite(a[idx - 1])) return null;
@@ -140,7 +156,7 @@
     var pitEeo = getPitEeo(ev.m, ev.c, dts[PRE]);
     var pitOvdv = getPitOvdv(ev.m, ev.c, dts[PRE]);
     var pitSi = getPitSi(ev.m, ev.c, dts[PRE]);
-    var pitFa = getPitFa(ev.m, ev.c, ev.p);
+    var pitFa = getPitFa(ev.m, ev.c, ev.p, dts[PRE]);
     var ernOpts = {
       market: ev.m, histErnMove: ev.histErnMove, lagR1w: ev.lagR1w,
       iv30: pitIv ? pitIv.iv30 : null, ivChg4w: pitIv ? pitIv.ivChg4w : null, ivPct1y: pitIv ? pitIv.ivPct1y : null,
