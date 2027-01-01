@@ -1,3 +1,4 @@
+import shutil
 #!/usr/bin/env python3
 """WorkBuddy Game — 12-Gate Site Parity, Scientific Teaching, Data Integrity & CI Governance Auditor.
 Compatible with Python 3.6 - 3.12.
@@ -171,12 +172,91 @@ def main():
         if "finance.yahoo.com" in bt and "gzip" not in bt:
             failures.append("Gate12(%s): Yahoo fetch missing Accept-Encoding: gzip" % bn)
 
+
+    # Gate 13: Node.js E2E Chart Render & Zero-Console-Error Gate (catches ReferenceErrors swallowed by try/catch)
+    if shutil.which("node"):
+        e2e_js = r"""
+const fs = require('fs'), vm = require('vm'), path = require('path');
+function runPage(dir, qs) {
+  const errs = [], charts = [], els = {};
+  function mkEl(id) {
+    if (!els[id]) els[id] = {
+      id, innerHTML: '', textContent: '', value: '', style: {}, className: '', disabled: false,
+      dataset: {}, clientWidth: 900, clientHeight: 400, offsetWidth: 900, offsetHeight: 400,
+      classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
+      addEventListener(){}, removeEventListener(){}, getAttribute(){ return ''; }, setAttribute(){},
+      querySelector(){ return mkEl(id + '_q'); }, querySelectorAll(){ return []; },
+      appendChild(){}, removeChild(){}, getBoundingClientRect(){ return { width: 900, height: 400, top: 0, left: 0 }; }
+    };
+    return els[id];
+  }
+  const sb = {
+    console: { log(){}, warn(){}, error: (...a) => errs.push(a.join(' ')) },
+    Math, Date, JSON, Array, Object, Number, String, Boolean, RegExp, Error, Promise, URLSearchParams,
+    isFinite, isNaN, parseFloat, parseInt, encodeURIComponent, decodeURIComponent,
+    setTimeout: (fn) => { try { fn(); } catch(e) { errs.push(e.message); } return 1; },
+    clearTimeout: () => {}, requestAnimationFrame: (fn) => { try { fn(); } catch(e) { errs.push(e.message); } },
+    localStorage: { _m: {}, getItem(k){ return this._m[k] || null; }, setItem(k,v){ this._m[k] = String(v); } },
+    location: { search: qs || '', hash: '', pathname: '/' + dir + '/index.html', href: 'https://kaizhu2.github.io/game/' + dir + '/' + (qs || '') },
+    navigator: { userAgent: 'node' },
+    document: {
+      readyState: 'complete', documentElement: { getAttribute(){ return 'light'; }, setAttribute(){}, style: {} },
+      body: mkEl('body'), head: mkEl('head'), getElementById: mkEl, getElementsByTagName: () => [],
+      querySelector: (s) => mkEl('qs_' + s), querySelectorAll: () => [], createElement: (t) => mkEl('el_' + t),
+      addEventListener: (ev, fn) => { if (ev === 'DOMContentLoaded') fn(); }
+    },
+    echarts: {
+      _inst: {}, getInstanceByDom(el){ return this._inst[el.id] || null; },
+      init(el){
+        const inst = { _el: el, _d: false, setOption(opt){ charts.push({ id: el.id, s: opt && opt.series ? opt.series.length : 0 }); },
+          resize(){}, dispose(){ this._d = true; }, isDisposed(){ return this._d; }, on(){} };
+        this._inst[el.id] = inst; return inst;
+      }
+    },
+    fetch: (url) => {
+      const clean = String(url).split('?')[0].replace(/^\.\.\//, '').replace(/^\.\//, '');
+      const fp = fs.existsSync(clean) ? clean : path.join(dir, clean);
+      if (fs.existsSync(fp)) {
+        const txt = fs.readFileSync(fp, 'utf8');
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(txt)), text: () => Promise.resolve(txt) });
+      }
+      return Promise.reject(new Error('404 ' + url));
+    },
+    ResizeObserver: class { observe(){} disconnect(){} }, MutationObserver: class { observe(){} disconnect(){} },
+  };
+  sb.window = sb; sb.window.addEventListener = () => {};
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map(m => m[1]);
+  const ctx = vm.createContext(sb);
+  for (const sc of scripts) {
+    if (sc.includes('echarts.min.js')) continue;
+    const clean = sc.split('?')[0];
+    const fp = clean.startsWith('../') ? clean.slice(3) : path.join(dir, clean);
+    vm.runInContext(fs.readFileSync(fp, 'utf8'), ctx, { filename: fp });
+  }
+  return new Promise(r => setTimeout(() => r({ dir, qs, charts, errs }), 220));
+}
+(async () => {
+  const cases = [['radar','?code=NVDA'],['radar','?code=00700'],['radar','?code=600519.SH'],['intraday',''],['quiz','']];
+  for (const [d, q] of cases) {
+    const r = await runPage(d, q);
+    if (r.errs.length || r.charts.length < 2 || r.charts.some(c => c.s <= 0)) {
+      console.error('FAIL', d, q, JSON.stringify(r));
+      process.exit(1);
+    }
+  }
+})();
+"""
+        r13 = subprocess.run(["node", "-e", e2e_js], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), capture_output=True, text=True, timeout=30)
+        if r13.returncode != 0:
+            failures.append("Gate13(E2E chart render): %s" % (r13.stderr.strip() or r13.stdout.strip())[:240])
+
     if failures:
         print("GAME AUDIT FAILED (%d issues):" % len(failures))
         for f in failures:
             print("  -", f)
         sys.exit(1)
-    print("ALL 12 GAME PARITY & SCIENTIFIC COACH GATES PASSED (%d HTML pages, %d game cards, %d JS files)." % (len(html_files), len(card_ids), len(js_files)))
+    print("ALL 13 GAME PARITY & SCIENTIFIC COACH GATES PASSED (%d HTML pages, %d game cards, %d JS files)." % (len(html_files), len(card_ids), len(js_files)))
 
 
 if __name__ == "__main__":

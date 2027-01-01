@@ -677,7 +677,7 @@
       fmtSgn(vol5_20, 2, '')
     ];
 
-    var mkKey = (stockMeta && stockMeta.market) ? stockMeta.market : 'US';
+    var mkKey = (state.sym && state.sym.mkt) ? state.sym.mkt : 'US';
     var bmD = (mod.by_market && mod.by_market[mkKey]) ? mod.by_market[mkKey] : mod;
     var wLogD = bmD.w_log || mod.w_log;
     var wRetD = bmD.w_ret || mod.w_ret;
@@ -913,7 +913,7 @@
       fmtSgn(prevClv, 2, ''), fmtSgn(volAccel30m, 2, '')
     ];
 
-    var mkIKey = (stockMeta && stockMeta.market) ? stockMeta.market : 'US';
+    var mkIKey = (state.sym && state.sym.mkt) ? state.sym.mkt : 'US';
     var bmI = (mod.by_market && mod.by_market[mkIKey]) ? mod.by_market[mkIKey] : mod;
     var wLogI = bmI.w_log || mod.w_log;
     var wRetI = bmI.w_ret || mod.w_ret;
