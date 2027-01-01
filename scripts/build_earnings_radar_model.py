@@ -330,29 +330,48 @@ def extract_horizon_rows(sources, lead_days):
     return rows
 
 
-def fit_sign_constrained_ridge(is_rows, allowed_signs, active_idx, yk, mu, sd, lam=450.0, prior_blend=0.35):
-    """Sign-constrained Ridge on rank-normalized target blended with equal economic prior."""
+INTER_SIGNS = [+1.0, -1.0, -1.0]  # [short_squeeze(si*roe), sell_news_trap(tp_rev+*vrp+), crowd_vol_trap(vol5+*rv5+)]
+
+def fit_sign_constrained_ridge(is_rows, allowed_signs, active_idx, yk, mu, sd, lam=450.0, prior_blend=0.35, decay_hl=1.5, use_inter=False):
+    """Time-decayed Sign-Constrained Ridge on rank-normalized target + optional 2-way economic interactions."""
     idx_list = [i for i in active_idx if i in allowed_signs]
-    if not idx_list:
-        return [0.0] * len(FEAT_NAMES)
-    X = np.zeros((len(is_rows), len(idx_list)))
+    n_base = len(FEAT_NAMES)
+    inter_s = INTER_SIGNS if use_inter else []
+    n_cols = len(idx_list) + len(inter_s)
+    if n_cols == 0:
+        return [0.0] * (n_base + len(inter_s))
+    X = np.zeros((len(is_rows), n_cols))
     y = np.array([r[yk] for r in is_rows], dtype=float)
     yr = np.argsort(np.argsort(y)).astype(float)
     yr = (yr - yr.mean()) / max(1e-6, yr.std())
+    sw = np.ones(len(is_rows), dtype=float)
+    if decay_hl is not None:
+        max_yr = max(r["yr"] for r in is_rows)
+        for ri, r in enumerate(is_rows):
+            sw[ri] = math.pow(0.5, max(0.0, float(max_yr - r["yr"])) / decay_hl)
+        sw /= sw.mean()
+    need_z = set(idx_list + ([0, 8, 11, 16, 22, 23] if use_inter else []))
     for ri, r in enumerate(is_rows):
+        zs = {fi: (clamp((r["f"][fi] - mu[fi]) / sd[fi], -3.5, 3.5) if np.isfinite(r["f"][fi]) else 0.0) for fi in need_z}
         for ci, fi in enumerate(idx_list):
-            v = r["f"][fi]
-            if np.isfinite(v):
-                X[ri, ci] = clamp((v - mu[fi]) / sd[fi], -3.5, 3.5)
-    # Solve Ridge and project onto economic sign cone
-    wk = np.linalg.solve(X.T @ X + lam * np.eye(len(idx_list)), X.T @ yr)
-    w_ridge = np.zeros(len(FEAT_NAMES))
-    w_prior = np.zeros(len(FEAT_NAMES))
+            X[ri, ci] = zs[fi]
+        if use_inter:
+            X[ri, len(idx_list) + 0] = clamp(zs[23] * zs[22], -4.0, 4.0)
+            X[ri, len(idx_list) + 1] = clamp(max(0.0, zs[16]) * max(0.0, zs[11]), 0.0, 6.0)
+            X[ri, len(idx_list) + 2] = clamp(max(0.0, zs[0]) * max(0.0, zs[8]), 0.0, 6.0)
+    wk = np.linalg.solve((X * sw[:, None]).T @ X + lam * np.eye(n_cols), (X * sw[:, None]).T @ yr)
+    w_ridge = np.zeros(n_base + len(inter_s))
+    w_prior = np.zeros(n_base + len(inter_s))
     for ci, fi in enumerate(idx_list):
         sgn = allowed_signs[fi]
         w_prior[fi] = sgn
         if wk[ci] * sgn > 0:
             w_ridge[fi] = float(wk[ci])
+    for ii, sgn in enumerate(inter_s):
+        ci = len(idx_list) + ii
+        w_prior[n_base + ii] = 0.5 * sgn
+        if wk[ci] * sgn > 0:
+            w_ridge[n_base + ii] = float(wk[ci])
     if np.abs(w_ridge).sum() > 1e-8:
         w_ridge /= np.abs(w_ridge).sum()
     if np.abs(w_prior).sum() > 1e-8:
@@ -364,13 +383,22 @@ def fit_sign_constrained_ridge(is_rows, allowed_signs, active_idx, yk, mu, sd, l
 
 
 def score_rows(rows, w, mu, sd):
+    n_base = len(FEAT_NAMES)
+    has_inter = len(w) > n_base
     out = []
     for r in rows:
         s = 0.0
-        for i, wi in enumerate(w):
-            if wi == 0.0 or not np.isfinite(r["f"][i]):
+        for i in range(n_base):
+            if w[i] == 0.0 or not np.isfinite(r["f"][i]):
                 continue
-            s += wi * clamp((r["f"][i] - mu[i]) / sd[i], -3.5, 3.5)
+            s += w[i] * clamp((r["f"][i] - mu[i]) / sd[i], -3.5, 3.5)
+        if has_inter:
+            def gz(fi):
+                v = r["f"][fi]
+                return clamp((v - mu[fi]) / sd[fi], -3.5, 3.5) if np.isfinite(v) else 0.0
+            s += w[n_base + 0] * clamp(gz(23) * gz(22), -4.0, 4.0)
+            s += w[n_base + 1] * clamp(max(0.0, gz(16)) * max(0.0, gz(11)), 0.0, 6.0)
+            s += w[n_base + 2] * clamp(max(0.0, gz(0)) * max(0.0, gz(8)), 0.0, 6.0)
         out.append(s)
     return out
 
@@ -426,9 +454,10 @@ def main():
         mu = [round(float(np.nanmean([r["f"][i] for r in is_r])), 6) for i in range(len(FEAT_NAMES))]
         sd = [round(max(1e-6, float(np.nanstd([r["f"][i] for r in is_r]))), 6) for i in range(len(FEAT_NAMES))]
 
-        w1 = fit_sign_constrained_ridge(is_r, DIR_ALLOWED_SIGNS, cfg["dir1_idx"], "r1d", mu, sd, lam=450.0, prior_blend=0.45)
-        w5 = fit_sign_constrained_ridge(is_r, DIR_ALLOWED_SIGNS, cfg["dir5_idx"], "r5d", mu, sd, lam=450.0, prior_blend=0.40)
-        wv = fit_sign_constrained_ridge(is_r, VOL_ALLOWED_SIGNS, vol_idx, "abs5d", mu, sd, lam=250.0, prior_blend=0.15)
+        use_inter = cfg["key"] in ("d0", "d5")
+        w1 = fit_sign_constrained_ridge(is_r, DIR_ALLOWED_SIGNS, cfg["dir1_idx"], "r1d", mu, sd, lam=450.0, prior_blend=0.45, decay_hl=1.5, use_inter=use_inter)
+        w5 = fit_sign_constrained_ridge(is_r, DIR_ALLOWED_SIGNS, cfg["dir5_idx"], "r5d", mu, sd, lam=450.0, prior_blend=0.40, decay_hl=1.5, use_inter=use_inter)
+        wv = fit_sign_constrained_ridge(is_r, VOL_ALLOWED_SIGNS, vol_idx, "abs5d", mu, sd, lam=250.0, prior_blend=0.15, decay_hl=1.5, use_inter=False)
 
         ic1_is = round(spearman(score_rows(is_r, w1, mu, sd), [r["r1d"] for r in is_r]), 4)
         ic1_oos = round(spearman(score_rows(oos_r, w1, mu, sd), [r["r1d"] for r in oos_r]), 4)
@@ -464,13 +493,13 @@ def main():
     with open(sm_path, "r", encoding="utf-8") as f:
         sm = json.load(f)
     now_iso = datetime.datetime.now(BJT).strftime("%Y-%m-%dT%H:%M:%S+08:00")
-    out = {"updated_at": now_iso, "schema_version": "5.0.0"}
+    out = {"updated_at": now_iso, "schema_version": "5.1.0"}
     for k, val in sm.items():
         if k not in ("updated_at", "schema_version"):
             out[k] = val
     out["earnings_radar"] = {
-        "version": "5.0.0",
-        "method": "Expanding-Window Rolling Multi-Horizon Sign-Constrained Ridge (D-0 / D-5 / D-15 / D-30)",
+        "version": "5.1.0",
+        "method": "Time-Decayed (HL=1.5y) Expanding-Window Multi-Horizon Sign-Constrained Ridge + 2-Way Interactions (D-0/D-5) & Smooth Interpolation",
         "train_years": f"{is_yrs[0]}-{is_yrs[-1]}",
         "oos_year": oos_yr,
         "pit_lag_policy": "SI: US-12d(FINRA)/HK-8d(SFC)/A-2d(T+1); FA: prior_q announced<obs or q_end+60d<=obs; Options IV/OVDV: d<obs; EEO: ym<obs_YYYY-MM",
@@ -479,7 +508,7 @@ def main():
     }
     with open(sm_path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    print(f"Wrote data/signal_models.json (schema_version=5.0.0), size={os.path.getsize(sm_path)} bytes")
+    print(f"Wrote data/signal_models.json (schema_version=5.1.0), size={os.path.getsize(sm_path)} bytes")
 
 
 if __name__ == "__main__":

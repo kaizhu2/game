@@ -2097,7 +2097,7 @@
 
       panel.innerHTML =
         '<div class="sig-top">' +
-          '<span class="tier-badge ' + tierCls + '">v5.0 滚动模型 [' + (ev.horizonLabel || 'D-0') + '] · T+1 ' + ev.dirLabel + '</span>' +
+          '<span class="tier-badge ' + tierCls + '">v5.1 滚动模型 [' + (ev.horizonLabel || 'D-0') + '] · T+1 ' + ev.dirLabel + '</span>' +
           '<span class="tier-badge tier-q' + (6 - ev.volQ) + '">波动 ' + ev.volLabel + '</span>' +
           '<div class="prob-kpis">' +
             '<div class="pk"><div class="pkl">绩后 T+1 上涨概率</div><div class="pkv" style="color:' + col1 + '">' + ev.win1d.toFixed(1) + '% <span style="font-size:11px;font-weight:600">(' + sgn(ev.avg1d) + ')</span></div></div>' +
@@ -2235,7 +2235,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=17'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=18'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {

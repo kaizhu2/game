@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=17', './data/signal_models.json?v=17'];
+    var urls = ['../data/signal_models.json?v=18', './data/signal_models.json?v=18'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
@@ -1456,29 +1456,71 @@
       else zs.push(_clamp((raw[jf] - mod.mu[jf]) / Math.max(1e-6, mod.sd[jf]), -3.5, 3.5));
     }
 
-    var d1Score = 0, d5Score = 0, vScore = 0, d1Drv = [], d5Drv = [], vDrv = [];
-    var wd1 = mod.direction_1d.weights, wd5 = (mod.direction_5d && mod.direction_5d.weights) || wd1, wv = mod.volatility_5d.weights;
-    for (var j = 0; j < nF; j++) {
-      var c1 = (wd1[j] || 0) * zs[j], c5 = (wd5[j] || 0) * zs[j], cv = (wv[j] || 0) * zs[j];
-      d1Score += c1; d5Score += c5; vScore += cv;
-      var fn = (mod.feat_meta[j] && mod.feat_meta[j].n) || mod.features[j];
-      if (Math.abs(c1) > 0.02) d1Drv.push({ n: fn, c: c1 });
-      if (Math.abs(c5) > 0.02) d5Drv.push({ n: fn, c: c5 });
-      if (Math.abs(cv) > 0.02) vDrv.push({ n: fn, c: cv });
+    // Evaluate 2-way economic interactions if model weights carry them (v5.1 d0/d5: idx 27..29)
+    var interVals = [
+      _clamp((zs[23] || 0) * (zs[22] || 0), -4, 4),
+      _clamp(Math.max(0, zs[16] || 0) * Math.max(0, zs[11] || 0), 0, 6),
+      _clamp(Math.max(0, zs[0] || 0) * Math.max(0, zs[8] || 0), 0, 6)
+    ];
+    var interNames = ['逼空交互(做空×ROE改善)', '见光死交互(抬目标价×高VRP)', '拥挤脉冲交互(放量×波动)'];
+    function evalBucket(bMod) {
+      var bzs = [];
+      for (var ii = 0; ii < nF; ii++) {
+        if (raw[ii] === null || !isFinite(raw[ii])) bzs.push(0);
+        else bzs.push(_clamp((raw[ii] - bMod.mu[ii]) / Math.max(1e-6, bMod.sd[ii]), -3.5, 3.5));
+      }
+      var biV = [
+        _clamp((bzs[23] || 0) * (bzs[22] || 0), -4, 4),
+        _clamp(Math.max(0, bzs[16] || 0) * Math.max(0, bzs[11] || 0), 0, 6),
+        _clamp(Math.max(0, bzs[0] || 0) * Math.max(0, bzs[8] || 0), 0, 6)
+      ];
+      var s1 = 0, s5 = 0, sv = 0, drv1 = [], drv5 = [], drvv = [];
+      var w1 = bMod.direction_1d.weights, w5 = (bMod.direction_5d && bMod.direction_5d.weights) || w1, wv0 = bMod.volatility_5d.weights;
+      for (var jj = 0; jj < nF; jj++) {
+        var x1 = (w1[jj] || 0) * bzs[jj], x5 = (w5[jj] || 0) * bzs[jj], xv = (wv0[jj] || 0) * bzs[jj];
+        s1 += x1; s5 += x5; sv += xv;
+        var fnn = (baseMod.feat_meta[jj] && baseMod.feat_meta[jj].n) || baseMod.features[jj];
+        if (Math.abs(x1) > 0.02) drv1.push({ n: fnn, c: x1 });
+        if (Math.abs(x5) > 0.02) drv5.push({ n: fnn, c: x5 });
+        if (Math.abs(xv) > 0.02) drvv.push({ n: fnn, c: xv });
+      }
+      for (var kk = 0; kk < 3; kk++) {
+        if (w1.length > nF + kk) { var ix1 = (w1[nF + kk] || 0) * biV[kk]; s1 += ix1; if (Math.abs(ix1) > 0.02) drv1.push({ n: interNames[kk], c: ix1 }); }
+        if (w5.length > nF + kk) { var ix5 = (w5[nF + kk] || 0) * biV[kk]; s5 += ix5; if (Math.abs(ix5) > 0.02) drv5.push({ n: interNames[kk], c: ix5 }); }
+      }
+      function pq(qs, sc) {
+        var hit = null;
+        (qs || []).forEach(function (b) { if (!hit && sc >= b.lo && sc <= b.hi) hit = b; });
+        if (!hit && qs && qs.length) hit = sc < qs[0].lo ? qs[0] : qs[qs.length - 1];
+        return hit;
+      }
+      return { s1: s1, s5: s5, sv: sv, drv1: drv1, drv5: drv5, drvv: drvv, q1: pq(bMod.direction_1d.oos_quintiles, s1), q5: pq(bMod.direction_5d && bMod.direction_5d.oos_quintiles, s5), qv: pq(bMod.volatility_5d.oos_quintiles, sv) };
+    }
+    var mainRes = evalBucket(mod);
+    var d1Score = mainRes.s1, d5Score = mainRes.s5, vScore = mainRes.sv;
+    var d1Drv = mainRes.drv1, d5Drv = mainRes.drv5, vDrv = mainRes.drvv;
+    var dq1 = mainRes.q1, dq5 = mainRes.q5, vq = mainRes.qv;
+    // Smooth continuous linear interpolation between adjacent rolling horizons (eliminates boundary jumps!)
+    if (isRolling && opts && isFinite(opts.horizonDays) && MODEL_V4.earnings_radar && MODEL_V4.earnings_radar.horizons) {
+      var hd0 = Math.max(0, Math.min(30, Number(opts.horizonDays)));
+      var knots = [{ d: 0, k: 'd0' }, { d: 5, k: 'd5' }, { d: 15, k: 'd15' }, { d: 30, k: 'd30' }];
+      var hsMap = MODEL_V4.earnings_radar.horizons;
+      for (var ki = 0; ki < knots.length - 1; ki++) {
+        if (hd0 > knots[ki].d && hd0 < knots[ki + 1].d && hsMap[knots[ki].k] && hsMap[knots[ki + 1].k]) {
+          var alpha = (hd0 - knots[ki].d) / (knots[ki + 1].d - knots[ki].d);
+          var rA = evalBucket(hsMap[knots[ki].k]), rB = evalBucket(hsMap[knots[ki + 1].k]);
+          if (rA.q1 && rB.q1) dq1 = { q: dq1 ? dq1.q : 3, win_1d: +((1 - alpha) * rA.q1.win_1d + alpha * rB.q1.win_1d).toFixed(1), avg_1d: +((1 - alpha) * rA.q1.avg_1d + alpha * rB.q1.avg_1d).toFixed(2) };
+          if (rA.q5 && rB.q5) dq5 = { q: dq5 ? dq5.q : 3, win_5d: +((1 - alpha) * rA.q5.win_5d + alpha * rB.q5.win_5d).toFixed(1), avg_5d: +((1 - alpha) * rA.q5.avg_5d + alpha * rB.q5.avg_5d).toFixed(2) };
+          if (rA.qv && rB.qv) vq = { q: vq ? vq.q : 3, avg_abs5d: +((1 - alpha) * rA.qv.avg_abs5d + alpha * rB.qv.avg_abs5d).toFixed(2), avg_abs1d: +((1 - alpha) * rA.qv.avg_abs1d + alpha * rB.qv.avg_abs1d).toFixed(2), big8_prob: +((1 - alpha) * rA.qv.big8_prob + alpha * rB.qv.big8_prob).toFixed(1), big12_prob: +((1 - alpha) * rA.qv.big12_prob + alpha * rB.qv.big12_prob).toFixed(1) };
+          break;
+        }
+      }
     }
     d1Drv.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
     d5Drv.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
     vDrv.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
 
-    function pickQ(qs, sc) {
-      var hit = null;
-      (qs || []).forEach(function (b) { if (!hit && sc >= b.lo && sc <= b.hi) hit = b; });
-      if (!hit && qs && qs.length) hit = sc < qs[0].lo ? qs[0] : qs[qs.length - 1];
-      return hit;
-    }
-    var dq1 = pickQ(mod.direction_1d.oos_quintiles, d1Score);
-    var dq5 = pickQ(mod.direction_5d && mod.direction_5d.oos_quintiles, d5Score);
-    var vq = pickQ(mod.volatility_5d.oos_quintiles, vScore);
+
     var dirQ = dq1 ? dq1.q : 3, dir5Q = dq5 ? dq5.q : 3, volQ = vq ? vq.q : 3;
 
     var dirLbl = dirQ >= 5 ? 'Q5 偏多清洁低波' : (dirQ === 4 ? 'Q4 温和偏多' : (dirQ === 3 ? 'Q3 方向中性' : (dirQ === 2 ? 'Q2 偏拥挤谨慎' : 'Q1 拥挤高危见光死')));
@@ -1499,7 +1541,7 @@
     }
 
     return {
-      version: isRolling ? '5.0.0' : '4.9.1', isRolling: isRolling, horizonKey: horizonKey, horizonLabel: horizonLabel,
+      version: isRolling ? '5.1.0' : '4.9.1', isRolling: isRolling, horizonKey: horizonKey, horizonLabel: horizonLabel,
       oosIc1d: mod.direction_1d ? mod.direction_1d.oos_ic : 0.122, oosIc5d: mod.direction_5d ? mod.direction_5d.oos_ic : 0.056, oosIcVol: mod.volatility_5d ? mod.volatility_5d.oos_ic : 0.384,
       market: o0.market || 'ALL',
       roeChg: fa_roe_chg !== null ? +fa_roe_chg.toFixed(1) : null, siPct: si_short_pct !== null ? +si_short_pct.toFixed(2) : null, rzPct: si_rz_pct !== null ? +si_rz_pct.toFixed(2) : null,
