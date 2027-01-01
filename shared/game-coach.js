@@ -5,7 +5,7 @@
   var MODEL_V4 = null;
   (function loadV4Models() {
     if (typeof fetch !== 'function') return;
-    var urls = ['../data/signal_models.json?v=4', './data/signal_models.json?v=4'];
+    var urls = ['../data/signal_models.json?v=5', './data/signal_models.json?v=5'];
     (function tryNext(idx) {
       if (idx >= urls.length) return;
       fetch(urls[idx]).then(function (r) {
@@ -167,9 +167,9 @@
     }
 ,
     {
-      k: 'v4.0 日K+日内联合模型 (26因子 · OOS IC +0.1207)',
+      k: 'v4.1 日K+日内联合模型 (28因子 · OOS IC +0.1227)',
       what: '在 WorkBuddy 1,441 只三地股票 2026 冻结 OOS（n=63,071）上重训升级：锚定 8 年 Bloomberg 基座、修复 RS 市场基准与罚项符号，融合低波/52W新高与 5 维真实 1h 日内微观结构。',
-      read: '五分位 100% 单调（Q1 38.1% / -3.10% → Q5 49.1% / +0.21%，Q5-Q1 多空价差 +3.31%/20D），美/港/A 三市场全线正超额。',
+      read: '五分位 100% 单调（Q1 37.5% / -3.23% → Q5 49.5% / +0.26%，Q5-Q1 多空价差 +3.49%/20D），新增成交额稳定度与量价相关性后美/港/A 三市场同步再提效。',
       trap: '不要用短期单一牛熊片段无约束拟合权重——短窗过拟合高波风格会在次年遭遇剧烈符号反转。'
     },
     {
@@ -186,9 +186,15 @@
     },
     {
       k: '修正版日K×日内四象限矩阵 (358股 OOS 实证)',
-      what: '基于 358 只核心股（OOS n=17,788，IC +0.1239）实证纠偏：日内模型本质是均值回归/防追高择时，而非无脑追涨。',
-      read: '最佳买点是「日线强势 × 日内高胜率回踩」（OOS 胜率 51.0%，均收益 +0.037%）；而「日线强势 × 日内高位偏离追高」胜率暴跌至 39.5%（-0.151%）！',
-      trap: '看到日线多头就盘中放量追高偏离 VWAP —— 实证显示盘中追高比等回踩低吸胜率低 11.5 个百分点。'
+      what: '基于 358 只核心股（OOS n=17,788，v4.1 融入过去 10 日日内流后 IC 升至 +0.1323、Q5 胜率 52.9%）实证纠偏：日内模型本质是均值回归/防追高择时。',
+      read: '最佳买点是「日线强势 × 日内高胜率回踩」（OOS 胜率 50.5%，均收益 +0.040%）；而「日线强势 × 日内高位偏离追高」胜率暴跌至 38.8%（-0.178%）！',
+      trap: '看到日线多头就盘中放量追高偏离 VWAP —— 实证显示盘中追高比等回踩低吸胜率低 11.7 个百分点。'
+    },
+    {
+      k: '成交额稳定度 × 过去 10 日日内记忆流 (v4.1 新增)',
+      what: '日K端新增 20D 成交额波动系数 (AmtCV) 与量价相关性 (PVCorr)；日内端新增昨日尾盘 1h 涨跌 (OOS +0.0725，A股 +0.178) 与过去 10 日 OFI/VWAP 溢价。',
+      read: '稳定温和放量（低 AmtCV）优于脉冲爆量；昨日尾盘 1h 强扫货且过去 10 日持续净买（高 OFI）的标的，次日日内承接力显著占优。',
+      trap: '把单日极端脉冲天量当机构建仓——游资脉冲拉高（高 AmtCV + 高正量价相关）往往在 20D 内均值回归。'
     }
   ];
 
@@ -639,6 +645,26 @@
       }
     }
     var fip60 = totD60 > 0 ? +((ret60 >= 0 ? 1 : -1) * ((upD60 - dnD60) / totD60)).toFixed(2) : 0;
+    // v4.1 Amount Stability (20D Amt CV) & Volume-Price Correlation
+    var aArr = [], rArr = [], laArr = [];
+    for (var ka = Math.max(1, t0Idx - 19); ka <= t0Idx; ka++) {
+      var ak = Math.max(1, (preC[ka] || 0) * (preV[ka] || 0));
+      aArr.push(ak); laArr.push(Math.log(ak));
+      rArr.push(preC[ka - 1] > 0 ? (preC[ka] / preC[ka - 1] - 1) : 0);
+    }
+    var aMean = aArr.length ? (aArr.reduce(function (x, y) { return x + y; }, 0) / aArr.length) : 1;
+    var aVar = aArr.length ? (aArr.reduce(function (x, y) { return x + (y - aMean) * (y - aMean); }, 0) / aArr.length) : 0;
+    var amtCv20 = +(aMean > 0 ? (Math.sqrt(aVar) / aMean) : 0.4).toFixed(2);
+    var rMean = rArr.length ? (rArr.reduce(function (x, y) { return x + y; }, 0) / rArr.length) : 0;
+    var laMean = laArr.length ? (laArr.reduce(function (x, y) { return x + y; }, 0) / laArr.length) : 0;
+    var covRL = 0, varR = 0, varLA = 0;
+    for (var kp = 0; kp < rArr.length; kp++) {
+      var drp = rArr[kp] - rMean, dlap = laArr[kp] - laMean;
+      covRL += drp * dlap; varR += drp * drp; varLA += dlap * dlap;
+    }
+    var pvCorr20 = +((varR > 1e-12 && varLA > 1e-12) ? (covRL / Math.sqrt(varR * varLA)) : 0).toFixed(2);
+    var amtTone = (amtCv20 <= 0.35 && pvCorr20 <= 0.20) ? 'bull' : ((amtCv20 >= 0.65 || pvCorr20 >= 0.55) ? 'warn' : 'neut');
+    var amtLabel = amtTone === 'bull' ? '筹码稳定/无脉冲' : (amtTone === 'warn' ? '脉冲爆量/滞涨警惕' : '成交额结构中性');
     var v4QualityTone = (hi250Prox >= 0.90 && gkVol20 <= 2.4 && maxRet20 < 6.0) ? 'bull' : ((maxRet20 >= 8.5 || gkVol20 >= 3.8) ? 'warn' : 'neut');
     var v4QualityLabel = v4QualityTone === 'bull' ? '低波近新高优选' : (v4QualityTone === 'warn' ? '高波/彩票脉冲警惕' : '波动结构中性');
 
@@ -667,7 +693,8 @@
         vcpBreak ? 1.0 : 0.0, kdjMomV, macdObvV, bbwVolV, tripleBull, tEffV,
         _clamp(ret20v, -40, 40), _clamp(ret60, -60, 80), fip60,
         gkVol20, hi250Prox, maxRet20,
-        md.mu[21], md.mu[22], md.mu[23], md.mu[24], md.mu[25]
+        md.mu[21], md.mu[22], md.mu[23], md.mu[24], md.mu[25],
+        amtCv20, pvCorr20
       ];
       var zL = md.b_log, eR = md.b_ret, topC = [];
       var nF = Math.min(md.features.length, rv.length, md.mu.length, md.sd.length, md.w_log.length);
@@ -703,7 +730,7 @@
       kdjJ: kdjJ, atrRatio: atrRatio, vcpBreak: vcpBreak,
       tripleBull: tripleBull, triLabel: triLabel, triTone: triTone,
       gkVol20: gkVol20, hi250Prox: hi250Prox, maxRet20: +maxRet20.toFixed(1), fip60: fip60,
-      v4QualityLabel: v4QualityLabel, v4QualityTone: v4QualityTone, v4Model: v4Model,
+      amtCv20: amtCv20, pvCorr20: pvCorr20, amtLabel: amtLabel, amtTone: amtTone, v4QualityLabel: v4QualityLabel, v4QualityTone: v4QualityTone, v4Model: v4Model,
       c0: c0, m5: m5, m20: m20, m60: m60, ma20Slope: ma20Slope, bias20: bias20,
       above20: above20, above60: above60, bullStack: bullStack, bearStack: bearStack,
       trendLabel: trendLabel, trendTone: trendTone,
@@ -779,7 +806,8 @@
       ['趋势信噪比 & VCP', pill(setup.effTone || 'neut', setup.effLabel || '—'), 'ATR14/60=' + (setup.atrRatio || '—') + 'x' + (setup.vcpBreak ? ' · 🔥 触发VCP缩量放量突破' : ' · 常规波动结构')],
       ['KDJ & 三重共振', pill(setup.triTone || 'neut', setup.triLabel || '—'), 'KDJ(9,3,3) J=' + (setup.kdjJ !== undefined ? setup.kdjJ : '—') + ' · 均线×MACD×OBV协同'],
       ['GK低波×52W新高 (v4.0)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
-      ['v4.0 联合模型评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (OOS IC +0.1207)') : '26因子日K+日内联合模型 (OOS IC +0.1207)']
+      ['成交额稳定×量价 (v4.1)', pill(setup.amtTone || 'neut', setup.amtLabel || '—'), '20D 成交额波动系数 CV=' + (setup.amtCv20 !== undefined ? setup.amtCv20 : '—') + ' · 量价相关 ' + (setup.pvCorr20 !== undefined ? ((setup.pvCorr20 >= 0 ? '+' : '') + setup.pvCorr20) : '—')],
+      ['v4.1 联合模型评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (OOS IC +0.1227)') : '28因子日K+日内联合模型 (OOS IC +0.1227)']
     ];
     return '<div class="ta-diag-grid">' + rows.map(function (r) {
       return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';
@@ -1089,7 +1117,7 @@
       (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + baseLine + '</li>' : '') +
     '</ul>';
 
-    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 全维技术指标 & v4.0 模型体检（客观事实）' : '📐 图表辅助线与核心指标');
+    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 全维技术指标 & v4.1 模型体检（客观事实）' : '📐 图表辅助线与核心指标');
     var empBoxTitle = cfg.empTitle || '📊 5Y 真实大样本实证对照';
 
     el.className = cls;

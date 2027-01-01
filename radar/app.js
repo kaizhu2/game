@@ -594,13 +594,33 @@
     var iPmAm = hasIntraFlow ? liveIntra.pmAm : ((mod.mu && isFinite(mod.mu[24])) ? mod.mu[24] : 0.0);
     var iEr = hasIntraFlow ? liveIntra.erSigned : ((mod.mu && isFinite(mod.mu[25])) ? mod.mu[25] : 0.0);
 
-    // Supports v4.0 (26 feats: 18 v3.0 + 3 Daily-K Clean + 5 Real Intraday Microstructure)
+    // v4.1 Amount Stability (20D Amt CV) & Volume-Price Correlation (20D PV Corr)
+    var aArr = [], rArr = [], laArr = [];
+    for (var ka = Math.max(1, i - 19); ka <= i; ka++) {
+      var ak = Math.max(1, (c[ka] || 0) * (v[ka] || 0));
+      aArr.push(ak); laArr.push(Math.log(ak));
+      rArr.push(c[ka - 1] > 0 ? (c[ka] / c[ka - 1] - 1) : 0);
+    }
+    var aMean = aArr.length ? (aArr.reduce(function (x, y) { return x + y; }, 0) / aArr.length) : 1;
+    var aVar = aArr.length ? (aArr.reduce(function (x, y) { return x + (y - aMean) * (y - aMean); }, 0) / aArr.length) : 0;
+    var amtCv20 = aMean > 0 ? (Math.sqrt(aVar) / aMean) : 0.4;
+    var rMean = rArr.length ? (rArr.reduce(function (x, y) { return x + y; }, 0) / rArr.length) : 0;
+    var laMean = laArr.length ? (laArr.reduce(function (x, y) { return x + y; }, 0) / laArr.length) : 0;
+    var covRL = 0, varR = 0, varLA = 0;
+    for (var kp = 0; kp < rArr.length; kp++) {
+      var drp = rArr[kp] - rMean, dlap = laArr[kp] - laMean;
+      covRL += drp * dlap; varR += drp * drp; varLA += dlap * dlap;
+    }
+    var pvCorr20 = (varR > 1e-12 && varLA > 1e-12) ? (covRL / Math.sqrt(varR * varLA)) : 0;
+
+    // Supports v4.1 (28 feats: 18 v3.0 + 3 Daily-K Clean + 5 Real Intraday Microstructure + 2 Amount/PV Structure)
     var rawVec = [
       bollBw, macdH, obvS, volR, qualMom, oversoldRev, bodyDisplay, gapD, bearTrap,
       vcpBreak, kdjMom, macdObvSyn, bbwVolSyn, tripleBull, trendEff,
       rs20, rs60, fip60,
       gkVol20, hi250Prox, maxRet20,
-      iVwAbove, iOfi, iVwapPrem, iPmAm, iEr
+      iVwAbove, iOfi, iVwapPrem, iPmAm, iEr,
+      amtCv20, pvCorr20
     ];
     var rawFmt = [
       bollBw.toFixed(1) + '%',
@@ -628,7 +648,9 @@
       hasIntraFlow ? fmtSgn(iOfi, 2, '') : '待日内同步',
       hasIntraFlow ? fmtSgn(iVwapPrem, 2, '%') : '待日内同步',
       hasIntraFlow ? fmtSgn(iPmAm, 2, '%') : '待日内同步',
-      hasIntraFlow ? fmtSgn(iEr, 2, '') : '待日内同步'
+      hasIntraFlow ? fmtSgn(iEr, 2, '') : '待日内同步',
+      amtCv20.toFixed(2),
+      fmtSgn(pvCorr20, 2, '')
     ];
 
     var zLog = mod.b_log, expRet = mod.b_ret;
@@ -799,8 +821,39 @@
     var rPm = o[midIdx] > 0 ? ((px / o[midIdx] - 1) * 100) : 0;
     var pmAm = rPm - rAm;
 
-    // Order matches mod.features v4.0 exactly (19 features: 16 v3.0 + ofi_5m, rv_30m, d_atrp):
-    var rawVec = [e921, vz, vwSlope, gapPct, gapFail, orbPos, orbTrap, mom30, r5v, pdhPdl, erSigned, macd5m, dR1, dR5, dRsi, xDVwap, ofi5m, rv30m, dAtrp];
+    // v4.1 Past-10D Intraday Memory (computed from prior completed sessions if available, neutral mu fallback otherwise)
+    var p1Close1h = (mod.mu && isFinite(mod.mu[19])) ? mod.mu[19] : 0;
+    var p10Ofi = (mod.mu && isFinite(mod.mu[20])) ? mod.mu[20] : 0;
+    var p10VwPrem = (mod.mu && isFinite(mod.mu[21])) ? mod.mu[21] : 0;
+    var p10Close1h = (mod.mu && isFinite(mod.mu[22])) ? mod.mu[22] : 0;
+    var hasP10 = false;
+    var priorList = (state.intraSessions && state.intraSessions.length > 1) ? state.intraSessions.filter(function (s2) { return s2 && s2.d && sess.d && s2.d < sess.d && s2.c && s2.c.length >= 20; }).slice(-10) : [];
+    if (priorList.length >= 1) {
+      hasP10 = true;
+      var sOfi = 0, sVp = 0, sC1 = 0;
+      priorList.forEach(function (ps, pi) {
+        var pn = ps.c.length, pk = Math.min(12, Math.floor(pn / 3));
+        var c1r = ps.o[pn - pk] > 0 ? ((ps.c[pn - 1] / ps.o[pn - pk] - 1) * 100) : 0;
+        var pcv = 0, ppv = 0, pof = 0;
+        for (var pj = 0; pj < pn; pj++) {
+          var ptp = (ps.h[pj] + ps.l[pj] + ps.c[pj]) / 3, pvj = Math.max(0, ps.v[pj] || 0);
+          pcv += pvj; ppv += ptp * pvj;
+          var phl = Math.max(1e-8, ps.h[pj] - ps.l[pj]);
+          pof += (((ps.c[pj] - ps.l[pj]) - (ps.h[pj] - ps.c[pj])) / phl) * pvj;
+        }
+        var pvw = pcv > 0 ? (ppv / pcv) : ps.c[pn - 1];
+        var vpr = pvw > 0 ? ((ps.c[pn - 1] / pvw - 1) * 100) : 0;
+        var ofv = pcv > 0 ? (pof / pcv) : 0;
+        if (pi === priorList.length - 1) p1Close1h = c1r;
+        sOfi += ofv; sVp += vpr; sC1 += c1r;
+      });
+      p10Ofi = sOfi / priorList.length;
+      p10VwPrem = sVp / priorList.length;
+      p10Close1h = sC1 / priorList.length;
+    }
+
+    // Order matches mod.features v4.1 exactly (23 features: 19 v4.0 + 4 Past-10D Intraday Flow):
+    var rawVec = [e921, vz, vwSlope, gapPct, gapFail, orbPos, orbTrap, mom30, r5v, pdhPdl, erSigned, macd5m, dR1, dR5, dRsi, xDVwap, ofi5m, rv30m, dAtrp, p1Close1h, p10Ofi, p10VwPrem, p10Close1h];
     var rawFmt = [
       fmtSgn(e921, 2, '%'), fmtSgn(vz, 2, 'σ'), fmtSgn(vwSlope, 2, '%'), fmtSgn(gapPct, 2, '%'),
       gapFail > 0 ? '低开反包' : (gapFail < 0 ? '高开失守' : '正常'),
@@ -810,7 +863,11 @@
       fmtSgn(erSigned, 2, ''), fmtSgn(macd5m, 2, '%'),
       fmtSgn(dR1, 2, '%'), fmtSgn(dR5, 2, '%'), dRsi.toFixed(1),
       fmtSgn(xDVwap, 2, ''),
-      fmtSgn(ofi5m, 2, ''), rv30m.toFixed(2) + '%', dAtrp.toFixed(2) + '%'
+      fmtSgn(ofi5m, 2, ''), rv30m.toFixed(2) + '%', dAtrp.toFixed(2) + '%',
+      hasP10 ? fmtSgn(p1Close1h, 2, '%') : '中性锚',
+      hasP10 ? fmtSgn(p10Ofi, 2, '') : '中性锚',
+      hasP10 ? fmtSgn(p10VwPrem, 2, '%') : '中性锚',
+      hasP10 ? fmtSgn(p10Close1h, 2, '%') : '中性锚'
     ];
 
     var zLog = mod.b_log, expC = mod.b_ret, z60 = mod.b_60, exp60 = mod.b_r60;
@@ -1244,7 +1301,7 @@
             '<span style="font-weight:700">OOS收涨 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.0 19 因子日内×日线双周期融合概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.1 23 因子（含过去 10 日日内流）双周期融合概率为准。</div>';
 
     var mtfHtml = '';
     if (Array.isArray(mod.mtf_matrix) && mod.mtf_matrix.length) {
@@ -1269,7 +1326,7 @@
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
-      '🔬 <b>机构科学定位声明</b>：v4.0 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1239；日线多头×日内回踩胜率 51.0% vs 盘中追高仅 39.5%），中线方向以 26 因子日K+日内联合模型（OOS IC +0.1207，Q1→Q5 单调 +3.31%/20D）为准。' +
+      '🔬 <b>机构科学定位声明</b>：v4.0 已在 WorkBuddy 358 只核心股（n_oos=17,788）与 1,441 只全池 2 年小时线（n_oos=63,071）上完成重训：日内面板本质为<b>机构执行择时与防追高风控</b>（OOS IC +0.1323；日线多头×日内回踩胜率 50.5% (+0.04%) vs 盘中追高仅 38.8% (-0.18%)），中线方向以 28 因子日K+日内联合模型（OOS IC +0.1227，Q1→Q5 单调 +3.49%/20D）为准。' +
       '</div>';
     el.innerHTML =
       sciNote +
@@ -1322,12 +1379,12 @@
     document.getElementById('methodBody').innerHTML =
       '<div class="grid-2">' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">一、日 K 未来 20 交易日模型（严格 OOS &gt; ' + dm.is_cutoff + ' · n=' + dm.n_oos + ' · OOS IC=' + fmtSgn(dm.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.0 联合模型（A5）锚定 8 年 Bloomberg 基座并修复 RS 市场基准与罚项符号，融合 Garman-Klass 低波/52周新高与 5 维真实 1h 日内微观结构（VWAP 站稳占比、小时级 OFI、VWAP 溢价、午盘-早盘强度差、日内效率 ER），在 1,441 只股票 2026 冻结 OOS 上 Rank IC 达 +0.1207，五分位 100% 单调（38.1% → 49.1%，Q5-Q1 +3.31%/20D）。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1 联合模型（28 因子，新增成交额稳定度与量价相关性）锚定 8 年 Bloomberg 基座并修复 RS 市场基准与罚项符号，融合 Garman-Klass 低波/52周新高与 5 维真实 1h 日内微观结构（VWAP 站稳占比、小时级 OFI、VWAP 溢价、午盘-早盘强度差、日内效率 ER），在 1,441 只股票 2026 冻结 OOS 上 Rank IC 达 +0.1227，五分位 100% 单调（37.5% → 49.5%，Q5-Q1 +3.49%/20D）。</p>' +
           '<div class="tbl-wrap">' + qTbl(dm.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(dm.combos) + '</div>' +
         '</div>' +
         '<div><h4 style="margin:0 0 6px;color:var(--blue)">二、日内分时 × 日线背景融合模型（严格 OOS &gt; ' + im.is_cutoff + ' · n=' + im.n_oos + ' · OOS IC=' + fmtSgn(im.oos_ic, 4, '') + '）</h4>' +
-          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.0（I3）在 358 只 WorkBuddy 股票（8× 扩样，OOS n=17,788）上融合 19 维日内+日线特征（新增 5m OFI 订单流、30m 已实现波动率 RV 与日线 ATR% 风险过滤），To-Close OOS IC +0.1239、+60m IC +0.1209，并彻底修正 MTF 四象限实证逻辑。</p>' +
+          '<p style="font-size:12px;color:var(--ink2);margin:0 0 8px">v4.1（C2）在 358 只 WorkBuddy 股票（OOS n=17,788）上融合 23 维特征（在 v4.0 基础上新增昨日尾盘 1h 与过去 10 日日内 OFI/VWAP 溢价记忆流），To-Close OOS IC 跃升至 +0.1323、Q5 胜率 52.9%，并彻底修正 MTF 四象限实证逻辑。</p>' +
           '<div class="tbl-wrap">' + qTbl(im.oos_quintiles) + '</div>' +
           '<div class="tbl-wrap" style="margin-top:10px">' + cTbl(im.combos) + '</div>' +
         '</div>' +
@@ -1567,7 +1624,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=4'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=5'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
