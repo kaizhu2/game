@@ -149,7 +149,8 @@
         emCands = ['105.' + uDot, '106.' + uDot, '107.' + uDot];
       }
     }
-    return { code: code, mkt: mkt, name: name || code, sec: sec || '', txCands: txCands, emCands: emCands };
+    var qtCands = mkt === 'US' ? ['us' + code.replace(/-/g, '.'), 'us' + code.replace(/\./g, '_')] : txCands.slice();
+    return { code: code, mkt: mkt, name: name || code, sec: sec || '', txCands: txCands, qtCands: qtCands, emCands: emCands };
   }
 
   // Parallel race: resolves with the FIRST truthy value, or null if all reject/return null
@@ -201,7 +202,7 @@
                 px: px, pc: pc, open: isFinite(op) && op > 0 ? op : px,
                 high: parseFloat(p[33]) || px,
                 low: parseFloat(p[34]) || px,
-                vol: parseFloat(p[6]) || 0,
+                vol: (parseFloat(p[6]) || 0) * (/^(sh|sz)/.test(txCodes[i]) ? 100 : 1),
                 chgPct: parseFloat(p[32]) || ((px / pc - 1) * 100),
                 time: p[30] || ''
               };
@@ -244,7 +245,7 @@
         var d = [], o = [], h = [], l = [], c = [], v = [];
         for (var i = 0; i < arr.length; i++) {
           var r = arr[i];
-          var op = parseFloat(r[1]), cl = parseFloat(r[2]), hi = parseFloat(r[3]), lo = parseFloat(r[4]), vl = parseFloat(r[5]) || 0;
+          var op = parseFloat(r[1]), cl = parseFloat(r[2]), hi = parseFloat(r[3]), lo = parseFloat(r[4]), vl = (parseFloat(r[5]) || 0) * (/^(sh|sz)/.test(tx) ? 100 : 1);
           if (!isFinite(cl) || cl <= 0) continue;
           d.push(String(r[0]).slice(0, 10));
           o.push(op); c.push(cl); h.push(hi); l.push(lo); v.push(vl);
@@ -360,8 +361,9 @@
         for (var i = 0; i < arr.length; i++) {
           var p = String(arr[i]).trim().split(/\s+/);
           if (p.length < 3 || p[0].length !== 4) continue;
+          if (sym.mkt === 'A' && p[0] > '1500') continue;
           var px = parseFloat(p[1]);
-          var cumV = parseFloat(p[2]) || 0;
+          var cumV = (parseFloat(p[2]) || 0) * (sym.mkt === 'A' ? 100 : 1);
           if (!isFinite(px) || px <= 0) continue;
           var dv = Math.max(0, cumV - prevCumV);
           prevCumV = cumV;
@@ -1123,7 +1125,7 @@
     var dE = state.lastDailyEval, mod = state.models && state.models.daily_20d;
     var el = document.getElementById('dailySignalPanel');
     if (!dE || !mod) { el.innerHTML = '日 K 数据不足（需至少 65 个交易日）'; return; }
-    var b = dE.tier.bin;
+    var b = dE.tier.bin, ud = upDownColors();
     var combosHtml = dE.hitCombos.length
       ? dE.hitCombos.map(function (c) {
           return '<div class="combo-chip ' + (c.bull ? 'hit-bull' : 'hit-bear') + '">' +
@@ -1141,7 +1143,7 @@
       '<div class="sig-top">' +
         '<span class="tier-badge ' + dE.tier.cls + '">日K 未来 20D：' + dE.tier.label + '</span>' +
         '<div class="prob-kpis">' +
-          '<div class="pk"><div class="pkl">校准 20D 上涨概率</div><div class="pkv" style="color:' + (dE.calProb >= 52 ? '#12874a' : (dE.calProb <= 47 ? '#c8322b' : 'var(--ink)')) + '">' + dE.calProb.toFixed(1) + '%</div></div>' +
+          '<div class="pk"><div class="pkl">校准 20D 上涨概率</div><div class="pkv" style="color:' + (dE.calProb >= 52 ? ud.up : (dE.calProb <= 47 ? ud.dn : 'var(--ink)')) + '">' + dE.calProb.toFixed(1) + '%</div></div>' +
           '<div class="pk"><div class="pkl">20D 期望收益 E[R]</div><div class="pkv">' + fmtSgn(dE.expRet, 2, '%') + '</div></div>' +
           '<div class="pk"><div class="pkl">同档 OOS 实证胜率</div><div class="pkv">' + (b ? (b.win + '% (n=' + b.n + ')') : '—') + '</div></div>' +
           '<div class="pk"><div class="pkl">OOS 全市场基准</div><div class="pkv" style="color:var(--ink3)">' + mod.oos_base_win + '%</div></div>' +
@@ -1289,7 +1291,7 @@
     var iE = state.lastIntraEval, mod = state.models && state.models.intraday;
     var el = document.getElementById('intraSignalPanel');
     if (!iE || !mod) { el.innerHTML = '暂未获取到该标的日内分时数据。'; return; }
-    var b = iE.tier.bin;
+    var b = iE.tier.bin, ud = upDownColors();
     var verifyBanner = '';
     if (iE.actualToClose !== null) {
       var hit = (iE.tier.dir > 0 && iE.actualToClose > 0) || (iE.tier.dir < 0 && iE.actualToClose < 0) || (iE.tier.dir === 0 && Math.abs(iE.actualToClose) <= 0.25);
@@ -1339,7 +1341,7 @@
       '<div class="sig-top">' +
         '<span class="tier-badge ' + iE.tier.cls + '">日内盘口执行状态：' + iE.tier.label + '</span>' +
         '<div class="prob-kpis">' +
-          '<div class="pk"><div class="pkl">至收盘收涨概率</div><div class="pkv" style="color:' + (iE.calProbC >= 52 ? '#12874a' : (iE.calProbC <= 45 ? '#c8322b' : 'var(--ink)')) + '">' + iE.calProbC.toFixed(1) + '%</div></div>' +
+          '<div class="pk"><div class="pkl">至收盘收涨概率</div><div class="pkv" style="color:' + (iE.calProbC >= 52 ? ud.up : (iE.calProbC <= 45 ? ud.dn : 'var(--ink)')) + '">' + iE.calProbC.toFixed(1) + '%</div></div>' +
           '<div class="pk"><div class="pkl">至收盘期望幅度</div><div class="pkv">' + fmtSgn(iE.calExpC, 2, '%') + '</div></div>' +
           '<div class="pk"><div class="pkl">未来 60m 涨概率</div><div class="pkv">' + iE.calProb60.toFixed(1) + '%</div></div>' +
           '<div class="pk"><div class="pkl">同档 OOS 实证胜率</div><div class="pkv">' + (b ? (b.win + '% (n=' + b.n + ')') : '—') + '</div></div>' +
@@ -1477,7 +1479,7 @@
     state.quote = null; state.dailyBars = null; state.intraSess = null; state.intraSessions = null; state.lastDailyEval = null; state.lastIntraEval = null;
 
     // Launch ALL 4 streams 100% IN PARALLEL (incl. local 60D 5m history for v4.1 Past-10D memory!)
-    var pQuote = fetchTencentQuoteJSONP(sym.txCands);
+    var pQuote = fetchTencentQuoteJSONP(sym.qtCands || sym.txCands);
     var pDaily = fetchLiveDaily(sym);
     var pIntra = fetchLiveIntraday(sym);
     var pHistIntra = fetchLocalIntraFallback(sym);
