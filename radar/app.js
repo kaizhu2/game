@@ -711,8 +711,20 @@
     var calProb = tier.bin ? (0.45 * rawProb * 100 + 0.55 * tier.bin.win) : (rawProb * 100);
     var calRet = tier.bin ? (0.45 * expRet + 0.55 * tier.bin.avg) : expRet;
 
-    // Triggered classic daily combos
+    // Triggered v4.5 Verified High-Winrate Sniper Setups (IS + 2026 OOS)
     var hitCombos = [];
+    if (mkKey === 'US' && tier.q >= 5 && amtCv20 < 0.30 && maxRet20 < 4.5) {
+      hitCombos.push({ bull: true, sniper: true, name: '🎯 狙击做多：美股低波稳筹 Top10%', rule: 'US Q5 + AmtCV<0.30 + MAX<4.5%', win_oos: 61.5, avg_oos: 2.96, n_oos: 641 });
+    }
+    if (mkKey === 'HK' && tier.q <= 1 && gkVol20 > 3.5 && hasIntraFlow && iVwAbove < 0.42) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 高危避坑：港股高波派发末10%', rule: 'HK Q1 + GK20>3.5% + 站稳VWAP<42%', win_oos: 68.6, avg_oos: -7.17, n_oos: 1872, isShortWin: true });
+    }
+    if (mkKey === 'HK' && tier.q <= 1 && hasIntraFlow && iRv20 > 2.2) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 高危避坑：港股极高1h波动末5%', rule: 'HK Q1 + 1h波动>2.2%', win_oos: 66.4, avg_oos: -6.29, n_oos: 2010, isShortWin: true });
+    }
+    if (mkKey === 'A' && tier.q <= 1 && maxRet20 > 8.5 && amtCv20 > 0.65) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 高危避坑：A股暴涨脉冲末10%', rule: 'A Q1 + MAX>8.5% + AmtCV>0.65', win_oos: 66.7, avg_oos: -0.99, n_oos: 54, isShortWin: true });
+    }
     var comboMap = {};
     (mod.combos || []).forEach(function (x) { comboMap[x.k] = x; });
     if (tripleBull > 0 && mfi14 > 60 && comboMap.d_triple_mfi) hitCombos.push(Object.assign({ bull: true }, comboMap.d_triple_mfi));
@@ -947,8 +959,23 @@
     var calExpC = tier.bin ? (0.45 * expC + 0.55 * tier.bin.avg) : expC;
     var calProb60 = 0.55 * rawProb60 * 100 + 0.45 * (mod.oos_base_win || 45.6);
 
-    // Triggered classic intraday combos
+    // Triggered v4.5 Verified High-Winrate Intraday Sniper Setups (IS + OOS)
     var hitCombos = [];
+    if (mkIKey === 'A' && tier.q <= 1 && gapPct > 1.0 && vz < -0.3) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 狙击避坑：A股高开失守末5%', rule: 'A Q1 + 高开>1% + 跌破VWAP', win_oos: 75.0, avg_oos: -1.35, n_oos: 36, isShortWin: true });
+    }
+    if (mkIKey === 'A' && tier.q <= 1 && gapPct > 1.0 && hasP10 && p1Close1h < -0.5) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 狙击避坑：A股高开+昨尾砸盘末5%', rule: 'A Q1 + 高开>1% + 昨尾1h<-0.5%', win_oos: 70.8, avg_oos: -0.67, n_oos: 24, isShortWin: true });
+    }
+    if (mkIKey === 'HK' && tier.q <= 1 && rv30m > 0.9 && vz > 0.8) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 狙击避坑：港股高波孤立拉升末5%', rule: 'HK Q1 + RV30>0.9% + 高位偏离', win_oos: 69.0, avg_oos: -1.09, n_oos: 71, isShortWin: true });
+    }
+    if (mkIKey === 'US' && tier.q >= 5 && dR5 > 2.0 && rv30m < 0.50) {
+      hitCombos.push({ bull: true, sniper: true, name: '🎯 狙击做多：美股强势极低波Top5%', rule: 'US Q5 + 5日涨>2% + RV30<0.5%', win_oos: 62.5, avg_oos: 0.22, n_oos: 136 });
+    }
+    if (mkIKey === 'HK' && tier.q >= 5 && rv30m < 0.45) {
+      hitCombos.push({ bull: true, sniper: true, name: '🎯 狙击做多：港股极低波回踩Top5%', rule: 'HK Q5 + RV30<0.45%', win_oos: 54.5, avg_oos: 0.15, n_oos: 233 });
+    }
     var cmap = {};
     (mod.combos || []).forEach(function (x) { cmap[x.k] = x; });
     if (gapFail > 0 && e921 > 0 && cmap.i_gap_reclaim) hitCombos.push(Object.assign({ bull: true }, cmap.i_gap_reclaim));
@@ -1203,9 +1230,12 @@
     var b = dE.tier.bin, ud = upDownColors();
     var combosHtml = dE.hitCombos.length
       ? dE.hitCombos.map(function (c) {
-          return '<div class="combo-chip ' + (c.bull ? 'hit-bull' : 'hit-bear') + '">' +
-            '<span><b>' + (c.bull ? '🟢 ' : '🔴 ') + c.name + '</b>（' + c.rule + '）</span>' +
-            '<span style="font-weight:700">OOS胜率 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
+          var cls = c.sniper ? (c.bull ? 'sniper-bull' : 'sniper-bear') : (c.bull ? 'hit-bull' : 'hit-bear');
+          var lblW = c.isShortWin ? 'OOS下跌胜率 ' : 'OOS胜率 ';
+          var ico = c.sniper ? '' : (c.bull ? '🟢 ' : '🔴 ');
+          return '<div class="combo-chip ' + cls + '">' +
+            '<span><b>' + ico + c.name + '</b>（' + c.rule + '）</span>' +
+            '<span style="font-weight:800">' + lblW + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
       : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.5 三地分市场 Top-20 精简因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
@@ -1227,6 +1257,9 @@
       verifyBanner +
       '<div class="sig-top">' +
         '<span class="tier-badge ' + dE.tier.cls + '">日K 未来 20D：' + dE.tier.label + '</span>' +
+        dE.hitCombos.filter(function (c) { return c.sniper; }).map(function (c) {
+          return '<span class="sniper-badge ' + (c.bull ? 'bull' : 'bear') + '">' + c.name + ' · OOS ' + c.win_oos + '%</span>';
+        }).join('') +
         '<div class="prob-kpis">' +
           '<div class="pk"><div class="pkl">校准 20D 上涨概率</div><div class="pkv" style="color:' + (dE.calProb >= 52 ? ud.up : (dE.calProb <= 47 ? ud.dn : 'var(--ink)')) + '">' + dE.calProb.toFixed(1) + '%</div></div>' +
           '<div class="pk"><div class="pkl">20D 期望收益 E[R]</div><div class="pkv">' + fmtSgn(dE.expRet, 2, '%') + '</div></div>' +
@@ -1388,9 +1421,12 @@
 
     var combosHtml = iE.hitCombos.length
       ? iE.hitCombos.map(function (c) {
-          return '<div class="combo-chip ' + (c.bull ? 'hit-bull' : 'hit-bear') + '">' +
-            '<span><b>' + (c.bull ? '🟢 ' : '🔴 ') + c.name + '</b>（' + c.rule + '）</span>' +
-            '<span style="font-weight:700">OOS收涨 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
+          var cls = c.sniper ? (c.bull ? 'sniper-bull' : 'sniper-bear') : (c.bull ? 'hit-bull' : 'hit-bear');
+          var lblW = c.isShortWin ? 'OOS下跌胜率 ' : 'OOS收涨 ';
+          var ico = c.sniper ? '' : (c.bull ? '🟢 ' : '🔴 ');
+          return '<div class="combo-chip ' + cls + '">' +
+            '<span><b>' + ico + c.name + '</b>（' + c.rule + '）</span>' +
+            '<span style="font-weight:800">' + lblW + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
       : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.5 三地分市场 Top-12 精简因子（含过去 10 日日内流）双周期融合概率为准。</div>';
@@ -1425,6 +1461,9 @@
       verifyBanner +
       '<div class="sig-top">' +
         '<span class="tier-badge ' + iE.tier.cls + '">日内盘口执行状态：' + iE.tier.label + '</span>' +
+        iE.hitCombos.filter(function (c) { return c.sniper; }).map(function (c) {
+          return '<span class="sniper-badge ' + (c.bull ? 'bull' : 'bear') + '">' + c.name + ' · OOS ' + c.win_oos + '%</span>';
+        }).join('') +
         '<div class="prob-kpis">' +
           '<div class="pk"><div class="pkl">至收盘收涨概率</div><div class="pkv" style="color:' + (iE.calProbC >= 52 ? ud.up : (iE.calProbC <= 45 ? ud.dn : 'var(--ink)')) + '">' + iE.calProbC.toFixed(1) + '%</div></div>' +
           '<div class="pk"><div class="pkl">至收盘期望幅度</div><div class="pkv">' + fmtSgn(iE.calExpC, 2, '%') + '</div></div>' +

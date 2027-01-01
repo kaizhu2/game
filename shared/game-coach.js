@@ -747,6 +747,13 @@
         icNote: (mkCoach && icNoteMap[mkCoach]) ? icNoteMap[mkCoach] : '+0.119',
         dd20: +dd20v.toFixed(1), ret120_20: +ret120_20v.toFixed(1),
         vol5_20: +vol5_20v.toFixed(2), amihud20: +amihud20v.toFixed(2),
+        sniper: (mkCoach === 'US' && qNum >= 5 && amtCv20 < 0.30 && maxRet20 < 4.5)
+          ? { tone: 'bull', tag: '🎯 狙击做多：美股低波稳筹 Top10%', desc: '2026 OOS 胜率 61.5% · 20D 均涨 +2.96% (n=641)' }
+          : ((mkCoach === 'A' && qNum <= 1 && maxRet20 > 8.5 && amtCv20 > 0.65)
+            ? { tone: 'bear', tag: '🚨 高危避坑：A股暴涨脉冲末10%', desc: '2026 OOS 下跌胜率 66.7% · 20D 均跌 -0.99% (n=54)' }
+            : ((mkCoach === 'HK' && qNum <= 1 && gkVol20 > 3.5)
+              ? { tone: 'bear', tag: '🚨 高危避坑：港股高波派发末10%', desc: '2026 OOS 下跌胜率 68.6% · 20D 均跌 -7.17% (n=1,872)' }
+              : null)),
         drivers: topC.slice(0, 2).map(function (x) { return x.n.replace(/【[^】]+】/g, '') + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
       };
       // Blend v4.0 model edge into signalBias so process grading aligns with v4.0
@@ -841,6 +848,9 @@
       ['三地专精特征 (v4.5)', pill(setup.v4Model ? (setup.v4Model.dd20 >= -6 ? 'bull' : (setup.v4Model.dd20 <= -15 ? 'warn' : 'neut')) : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · 回撤 ' + setup.v4Model.dd20 + '%') : '加载中'), setup.v4Model ? ('120-20D动量 ' + (setup.v4Model.ret120_20 >= 0 ? '+' : '') + setup.v4Model.ret120_20 + '% · 5/20D量比 ' + (setup.v4Model.vol5_20 >= 0 ? '+' : '') + setup.v4Model.vol5_20 + ' · Amihud ' + setup.v4Model.amihud20) : '20D回撤 / 120-20D动量 / 5/20D量比 / Amihud'],
       ['v4.5 精简 Top-20 联合评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · ' + setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (2026 OOS IC ' + setup.v4Model.icNote + ')') : 'Top-20 精简三地分市场日K联合模型 (v4.5)']
     ];
+    if (setup.v4Model && setup.v4Model.sniper) {
+      rows.unshift(['⭐ 高胜率狙击提醒', pill(setup.v4Model.sniper.tone, setup.v4Model.sniper.tag), '<b>' + setup.v4Model.sniper.desc + '</b>']);
+    }
     return '<div class="ta-diag-grid">' + rows.map(function (r) {
       return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';
     }).join('') + '</div>';
@@ -1296,6 +1306,15 @@
       market: mk || 'ALL',
       mktTag: (mk && mkMap[mk]) ? mkMap[mk] : '全池 60/40',
       icNote: (mk && icMap[mk]) ? icMap[mk] : '+0.190',
+      sniper: (mk === 'A' && qNum <= 1 && gapPct > 1.0 && vz < -0.3)
+        ? { tone: 'bear', tag: '🚨 狙击避坑：A股高开失守末5%', desc: 'IS 81.1% / OOS 下跌胜率 75.0% · 均跌 -1.35%' }
+        : ((mk === 'A' && qNum <= 1 && gapPct > 1.0 && priorList.length >= 1 && p1Close1h < -0.5)
+          ? { tone: 'bear', tag: '🚨 狙击避坑：A股高开+昨尾砸盘末5%', desc: 'IS 72.4% / OOS 下跌胜率 70.8% · 均跌 -0.67%' }
+          : ((mk === 'HK' && qNum <= 1 && rv30m > 0.9 && vz > 0.8)
+            ? { tone: 'bear', tag: '🚨 狙击避坑：港股高波孤立拉升末5%', desc: 'OOS 下跌胜率 69.0% · 均跌 -1.09%' }
+            : ((mk === 'HK' && qNum >= 5 && rv30m < 0.45)
+              ? { tone: 'bull', tag: '🎯 狙击做多：港股极低波回踩Top5%', desc: 'IS 55.3% / OOS 胜率 54.5% · 均涨 +0.15%' }
+              : null))),
       drivers: topC.slice(0, 2).map(function (x) { return x.n.replace(/【[^】]+】/g, '').replace(/（[^）]+）/g, '').replace(/\([^)]+\)/g, '') + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
     };
   }

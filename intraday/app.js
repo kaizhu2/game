@@ -352,6 +352,14 @@
       : null;
     if (intraV4) {
       var ivCls = intraV4.tone === 'bull' ? 'sig-bull' : (intraV4.tone === 'bear' ? 'sig-bear' : 'sig-neut');
+      if (intraV4.sniper) {
+        rows.unshift({
+          k: '⭐ 高胜率狙击提醒',
+          pill: intraV4.sniper.tag,
+          cls: intraV4.sniper.tone === 'bull' ? 'sig-bull' : 'sig-bear',
+          d: '<b>' + intraV4.sniper.desc + '</b>'
+        });
+      }
       rows.push({
         k: 'v4.5 三地 Top-12 日内模型',
         pill: intraV4.mktTag + ' · ' + intraV4.label + ' (' + intraV4.prob + '%)',
