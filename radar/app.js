@@ -1176,7 +1176,7 @@
             '<span style="font-weight:700">OOS胜率 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.3 三地分市场 33 因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.4 三地分市场 33 因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
@@ -1351,7 +1351,7 @@
             '<span style="font-weight:700">OOS收涨 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.3 三地分市场 29 因子（含过去 10 日日内流）双周期融合概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.4 三地分市场 29 因子（含过去 10 日日内流）双周期融合概率为准。</div>';
 
     var mtfHtml = '';
     if (Array.isArray(mod.mtf_matrix) && mod.mtf_matrix.length) {
@@ -1678,7 +1678,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=9'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=10'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
