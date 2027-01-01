@@ -615,15 +615,25 @@
       covRL += drp * dlap; varR += drp * drp; varLA += dlap * dlap;
     }
     var pvCorr20 = (varR > 1e-12 && varLA > 1e-12) ? (covRL / Math.sqrt(varR * varLA)) : 0;
+    // v4.2 Per-Market Specialist Additions: 1h Intraday RV (HK) & 20D Amihud Illiquidity (US)
+    var amiSum = 0, amiCnt = 0;
+    for (var ka = Math.max(1, n - 20); ka < n; ka++) {
+      var amtKa = Math.max(1e-3, (closes[ka] || 0) * Math.max(0, vols[ka] || 0));
+      var rKa = closes[ka - 1] > 0 ? Math.abs(closes[ka] / closes[ka - 1] - 1) : 0;
+      amiSum += rKa / amtKa; amiCnt++;
+    }
+    var amihud20 = Math.log(1 + (amiCnt > 0 ? (amiSum / amiCnt) : 0) * 1e9);
+    var iRv20 = (hasIntraFlow && isFinite(intraFlow.rv)) ? intraFlow.rv : (mod.mu[28] || 1.2);
 
-    // Supports v4.1 (28 feats: 18 v3.0 + 3 Daily-K Clean + 5 Real Intraday Microstructure + 2 Amount/PV Structure)
+    // Supports v4.2 (30 feats: 28 v4.1 + i_rv_20 + amihud_20, with per-market by_market[mkt] weights)
     var rawVec = [
       bollBw, macdH, obvS, volR, qualMom, oversoldRev, bodyDisplay, gapD, bearTrap,
       vcpBreak, kdjMom, macdObvSyn, bbwVolSyn, tripleBull, trendEff,
       rs20, rs60, fip60,
       gkVol20, hi250Prox, maxRet20,
       iVwAbove, iOfi, iVwapPrem, iPmAm, iEr,
-      amtCv20, pvCorr20
+      amtCv20, pvCorr20,
+      iRv20, amihud20
     ];
     var rawFmt = [
       bollBw.toFixed(1) + '%',
@@ -653,17 +663,23 @@
       hasIntraFlow ? fmtSgn(iPmAm, 2, '%') : '待日内同步',
       hasIntraFlow ? fmtSgn(iEr, 2, '') : '待日内同步',
       amtCv20.toFixed(2),
-      fmtSgn(pvCorr20, 2, '')
+      fmtSgn(pvCorr20, 2, ''),
+      hasIntraFlow ? (iRv20.toFixed(2) + '%') : '中性锚',
+      amihud20.toFixed(2)
     ];
 
+    var mkKey = (stockMeta && stockMeta.market) ? stockMeta.market : 'US';
+    var bmD = (mod.by_market && mod.by_market[mkKey]) ? mod.by_market[mkKey] : mod;
+    var wLogD = bmD.w_log || mod.w_log;
+    var wRetD = bmD.w_ret || mod.w_ret;
     var zLog = mod.b_log, expRet = mod.b_ret;
     var contribs = [];
-    var nF = Math.min(mod.features.length, rawVec.length, mod.mu.length, mod.sd.length, mod.w_log.length);
+    var nF = Math.min(mod.features.length, rawVec.length, mod.mu.length, mod.sd.length, wLogD.length);
     for (var j = 0; j < nF; j++) {
       var rvj = isFinite(rawVec[j]) ? rawVec[j] : mod.mu[j];
       var z = clamp((rvj - mod.mu[j]) / Math.max(1e-6, mod.sd[j]), -3.5, 3.5);
-      var cLog = mod.w_log[j] * z;
-      var cRet = mod.w_ret[j] * z;
+      var cLog = wLogD[j] * z;
+      var cRet = wRetD[j] * z;
       zLog += cLog;
       expRet += cRet;
       contribs.push({
@@ -856,8 +872,16 @@
       p10Close1h = sC1 / priorList.length;
     }
 
-    // Order matches mod.features v4.1 exactly (23 features: 19 v4.0 + 4 Past-10D Intraday Flow):
-    var rawVec = [e921, vz, vwSlope, gapPct, gapFail, orbPos, orbTrap, mom30, r5v, pdhPdl, erSigned, macd5m, dR1, dR5, dRsi, xDVwap, ofi5m, rv30m, dAtrp, p1Close1h, p10Ofi, p10VwPrem, p10Close1h];
+    // v4.2 HK 4-Regime Relative/VWAP Additions (vw_above live; peer-relative neutrally anchored when single-stock)
+    var aboveCnt = 0;
+    for (var ka2 = 0; ka2 <= t0; ka2++) { if (c[ka2] >= vw[ka2]) aboveCnt++; }
+    var vwAboveLive = aboveCnt / Math.max(1, t0 + 1);
+    var relMktVw = isFinite(mod.mu[23]) ? mod.mu[23] : 0;
+    var pmRelVw = isFinite(mod.mu[25]) ? mod.mu[25] : 0;
+    var relMkt30 = isFinite(mod.mu[26]) ? mod.mu[26] : 0;
+
+    // Order matches mod.features v4.2 exactly (27 features: 23 v4.1 + 4 HK Relative/VWAP):
+    var rawVec = [e921, vz, vwSlope, gapPct, gapFail, orbPos, orbTrap, mom30, r5v, pdhPdl, erSigned, macd5m, dR1, dR5, dRsi, xDVwap, ofi5m, rv30m, dAtrp, p1Close1h, p10Ofi, p10VwPrem, p10Close1h, relMktVw, vwAboveLive, pmRelVw, relMkt30];
     var rawFmt = [
       fmtSgn(e921, 2, '%'), fmtSgn(vz, 2, 'σ'), fmtSgn(vwSlope, 2, '%'), fmtSgn(gapPct, 2, '%'),
       gapFail > 0 ? '低开反包' : (gapFail < 0 ? '高开失守' : '正常'),
@@ -871,18 +895,23 @@
       hasP10 ? fmtSgn(p1Close1h, 2, '%') : '中性锚',
       hasP10 ? fmtSgn(p10Ofi, 2, '') : '中性锚',
       hasP10 ? fmtSgn(p10VwPrem, 2, '%') : '中性锚',
-      hasP10 ? fmtSgn(p10Close1h, 2, '%') : '中性锚'
+      hasP10 ? fmtSgn(p10Close1h, 2, '%') : '中性锚',
+      '盘面中性锚', Math.round(vwAboveLive * 100) + '%', '盘面中性锚', '盘面中性锚'
     ];
 
+    var mkIKey = (stockMeta && stockMeta.market) ? stockMeta.market : 'US';
+    var bmI = (mod.by_market && mod.by_market[mkIKey]) ? mod.by_market[mkIKey] : mod;
+    var wLogI = bmI.w_log || mod.w_log;
+    var wRetI = bmI.w_ret || mod.w_ret;
     var zLog = mod.b_log, expC = mod.b_ret, z60 = mod.b_60, exp60 = mod.b_r60;
     var contribs = [];
-    var nF = Math.min(mod.features.length, rawVec.length, mod.mu.length, mod.sd.length, mod.w_log.length);
+    var nF = Math.min(mod.features.length, rawVec.length, mod.mu.length, mod.sd.length, wLogI.length);
     for (var j = 0; j < nF; j++) {
       var rvj = isFinite(rawVec[j]) ? rawVec[j] : mod.mu[j];
       var z = clamp((rvj - mod.mu[j]) / Math.max(1e-6, mod.sd[j]), -3.5, 3.5);
-      var cLog = mod.w_log[j] * z;
+      var cLog = wLogI[j] * z;
       zLog += cLog;
-      expC += mod.w_ret[j] * z;
+      expC += wRetI[j] * z;
       z60 += mod.w_60[j] * z;
       exp60 += mod.w_r60[j] * z;
       contribs.push({
@@ -1133,7 +1162,7 @@
             '<span style="font-weight:700">OOS胜率 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.1 28 因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.2 分市场 30 因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
@@ -1308,7 +1337,7 @@
             '<span style="font-weight:700">OOS收涨 ' + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.1 23 因子（含过去 10 日日内流）双周期融合概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单一陷阱/突破规则，以 v4.2 分市场 27 因子（含过去 10 日日内流）双周期融合概率为准。</div>';
 
     var mtfHtml = '';
     if (Array.isArray(mod.mtf_matrix) && mod.mtf_matrix.length) {
@@ -1635,7 +1664,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=6'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=8'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
