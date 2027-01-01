@@ -342,6 +342,50 @@
     }).catch(function () { return null; });
   }
 
+  // Live 5-Day Minute Tape via Eastmoney trends2 (supports ALL A/HK/US tickers when not in local 45-stock shard!)
+  function fetchLiveMultiDayIntraday(sym) {
+    if (!sym || !sym.emCands || !sym.emCands.length) return Promise.resolve(null);
+    var isUs = sym.mkt === 'US', isA = sym.mkt === 'A';
+    function oneEm5d(em) {
+      var url = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=5&secid=' + encodeURIComponent(em);
+      return fetchWithTimeout(url, 3200).then(function (j) {
+        var tr = j && j.data && j.data.trends;
+        if (!Array.isArray(tr) || tr.length < 60) return null;
+        var byDay = {}, dayOrder = [];
+        for (var i = 0; i < tr.length; i++) {
+          var p = String(tr[i]).split(',');
+          if (p.length < 6) continue;
+          var dtParts = p[0].split(' ');
+          var dstr = dtParts[0], hm = (dtParts[1] || '09:30').slice(0, 5);
+          if (isA && hm > '15:00') continue;
+          // Group US overnight BJT bars (00:00-11:59) with previous evening's US session
+          var sessDay = dstr;
+          if (isUs && hm < '12:00' && dayOrder.length) sessDay = dayOrder[dayOrder.length - 1];
+          var cl = parseFloat(p[2]), hi = parseFloat(p[3]), lo = parseFloat(p[4]), op = parseFloat(p[1]);
+          var vl = (parseFloat(p[5]) || 0) * (isA ? 100 : 1);
+          if (!isFinite(cl) || cl <= 0) continue;
+          if (!isFinite(op) || op <= 0) op = cl;
+          if (!isFinite(hi) || hi <= 0) hi = Math.max(op, cl);
+          if (!isFinite(lo) || lo <= 0) lo = Math.min(op, cl);
+          if (!byDay[sessDay]) { byDay[sessDay] = []; dayOrder.push(sessDay); }
+          byDay[sessDay].push({ t: hm, o: op, h: hi, l: lo, c: cl, v: vl });
+        }
+        var sessions = [];
+        for (var k = 0; k < dayOrder.length; k++) {
+          var dd = dayOrder[k], mins = byDay[dd];
+          if (!mins || mins.length < 30) continue;
+          var r5 = resample1mTo5m(mins);
+          if (r5.c.length >= 20) sessions.push({ d: dd, t: r5.t, o: r5.o, h: r5.h, l: r5.l, c: r5.c, v: r5.v });
+        }
+        return sessions.length >= 2 ? { sessions: sessions, source: '东财全市场近5日实盘分钟流' } : null;
+      }).catch(function () { return null; });
+    }
+    return oneEm5d(sym.emCands[0]).then(function (r) {
+      if (r || sym.emCands.length <= 1) return r;
+      return raceFirstValid(sym.emCands.slice(1, 3).map(oneEm5d));
+    });
+  }
+
   // Real-time Intraday Minute Tape (100% Tencent CORS:* across ALL 3 markets — ZERO Eastmoney ERR_EMPTY_RESPONSE!):
   //   A/HK: https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=<tx>
   //   US  : https://web.ifzq.gtimg.cn/appstock/app/UsMinute/query?code=<tx>
@@ -1649,7 +1693,7 @@
     var pQuote = fetchTencentQuoteJSONP(sym.qtCands || sym.txCands);
     var pDaily = fetchLiveDaily(sym);
     var pIntra = fetchLiveIntraday(sym);
-    var pHistIntra = fetchLocalIntraFallback(sym);
+    var pHistIntra = fetchLocalIntraFallback(sym).then(function (loc) { return (loc && loc.sessions && loc.sessions.length >= 2) ? loc : fetchLiveMultiDayIntraday(sym); });
 
     // Progressive Render 1: Paint Daily K-Line + 20D Model the instant Daily arrives (~250ms!)
     Promise.all([pDaily, pQuote]).then(function (arr) {
