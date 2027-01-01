@@ -81,7 +81,7 @@ UNIVERSE = [
     ("510300.SH", "510300.SS", "沪深300 ETF", "A", "宽基指数"),
 ]
 
-MAX_SESSIONS_PER_STOCK = 12
+MAX_SESSIONS_PER_STOCK = 30
 
 
 def r2(v):
@@ -100,9 +100,10 @@ def med(arr):
     return xs[n // 2] if n % 2 == 1 else 0.5 * (xs[n // 2 - 1] + xs[n // 2])
 
 
-def fetch_5m(item):
+def fetch_5m(args):
+    item, rng = args
     code, ysym, name, mkt, sec = item
-    url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=5m&range=60d&includePrePost=false" % ysym
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=5m&range=%s&includePrePost=false" % (ysym, rng)
     for attempt in range(3):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
@@ -185,13 +186,53 @@ def pack_stat(sub):
     }
 
 
+def _stored_sess_to_raw(s_obj):
+    ts, os_, hs, ls, cs, vs = s_obj["t"], s_obj["o"], s_obj["h"], s_obj["l"], s_obj["c"], s_obj["v"]
+    bars = [(ts[i], float(os_[i]), float(hs[i]), float(ls[i]), float(cs[i]), float(vs[i])) for i in range(len(ts))]
+    return {"d": s_obj["d"], "pc": float(s_obj["pc"]), "bars": bars}
+
+
 def main():
+    import sys
+    force_full = "--full" in sys.argv
     t0 = time.time()
-    print("Fetching 60D 5m intraday OHLCV for %d flagship tickers..." % len(UNIVERSE))
+    data_dir = os.path.join(REPO_ROOT, "data")
+    existing_shards = {"US": {}, "HK": {}, "A": {}}
+    for mk in ("US", "HK", "A"):
+        ep = os.path.join(data_dir, "intraday_%s.json" % mk)
+        if os.path.isfile(ep):
+            try:
+                existing_shards[mk] = json.load(open(ep, "r", encoding="utf-8")).get("stocks", {})
+            except Exception:
+                existing_shards[mk] = {}
+
+    tasks = []
+    inc_cnt = 0
+    for it in UNIVERSE:
+        code, ysym, name, mkt, sec = it
+        old_st = existing_shards.get(mkt, {}).get(code)
+        has_enough = bool(old_st and len(old_st.get("sessions", [])) >= 24)
+        rng = "15d" if (has_enough and not force_full) else "60d"
+        if rng == "15d":
+            inc_cnt += 1
+        tasks.append((it, rng))
+
+    print("Fetching 5m intraday OHLCV for %d flagship tickers (%d incremental 15d, %d full 60d)..." % (
+        len(UNIVERSE), inc_cnt, len(UNIVERSE) - inc_cnt))
     fetched = []
     with ThreadPoolExecutor(max_workers=10) as ex:
-        for res in ex.map(fetch_5m, UNIVERSE):
-            fetched.append(res)
+        for item, new_sessions in ex.map(fetch_5m, tasks):
+            code, ysym, name, mkt, sec = item
+            old_st = existing_shards.get(mkt, {}).get(code)
+            by_d = {}
+            if old_st and old_st.get("sessions") and not force_full:
+                for so in old_st["sessions"]:
+                    by_d[so["d"]] = _stored_sess_to_raw(so)
+            for ns in new_sessions:
+                by_d[ns["d"]] = ns
+            # Keep up to 60 rolling trading days chronologically (preserves history beyond Yahoo's 60D cap)
+            merged = [by_d[d] for d in sorted(by_d.keys())[-60:]]
+            fetched.append((item, merged))
 
     now_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M")
     shards = {"US": {}, "HK": {}, "A": {}}
@@ -317,7 +358,17 @@ def main():
         if not enriched_sessions:
             continue
 
-        # Take the most recent MAX_SESSIONS_PER_STOCK sessions (purely chronological, zero outcome selection!)
+        # Preserve full rolling window (warm-up sessions from existing shards already have valid ADR/OHLCV; never shrink)
+        if len(enriched_sessions) < MAX_SESSIONS_PER_STOCK and len(sessions) > len(enriched_sessions):
+            warm = []
+            for ws in sessions[:len(sessions) - len(enriched_sessions)]:
+                wb = ws["bars"]
+                warm.append({
+                    "d": ws["d"], "pc": round(ws["pc"], 4), "adr": round(med(hist_ranges[-20:]) or 2.0, 2),
+                    "t": [b[0] for b in wb], "o": [round(b[1], 3) for b in wb], "h": [round(b[2], 3) for b in wb],
+                    "l": [round(b[3], 3) for b in wb], "c": [round(b[4], 3) for b in wb], "v": [int(round(b[5])) for b in wb],
+                })
+            enriched_sessions = warm + enriched_sessions
         kept = enriched_sessions[-MAX_SESSIONS_PER_STOCK:]
         total_sessions_stored += len(kept)
 

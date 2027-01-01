@@ -724,16 +724,40 @@ def build_intraday_fusion_model():
 
 
 def main():
+    import sys
+    out_p = os.path.join(REPO_ROOT, "data", "signal_models.json")
+    now_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M")
+    # Guard: NEVER let legacy v2.0 CI overwrite frozen v4.x+ tri-market specialist models
+    if "--force-legacy-v2" not in sys.argv and os.path.isfile(out_p):
+        try:
+            cur = json.load(open(out_p, "r", encoding="utf-8"))
+            sv = str(cur.get("schema_version", "0.0.0"))
+            major = int(sv.split(".")[0]) if sv and sv[0].isdigit() else 0
+            if major >= 4 and cur.get("daily_20d", {}).get("by_market") and cur.get("intraday", {}).get("by_market"):
+                # Validate US/HK/A integrity and preserve frozen weights; refresh updated_at cleanly
+                for mk in ("US", "HK", "A"):
+                    assert mk in cur["daily_20d"]["by_market"] and mk in cur["intraday"]["by_market"]
+                preserved = {"updated_at": now_str}
+                for k, v in cur.items():
+                    if k != "updated_at":
+                        preserved[k] = v
+                with open(out_p, "w", encoding="utf-8") as f:
+                    json.dump(preserved, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                print("[GUARD] Preserved frozen v%s tri-market specialist model (Daily active_k=%s / Intraday active_k=%s); skipped legacy v2.0 overwrite." % (
+                    sv, cur["daily_20d"].get("active_k", len(cur["daily_20d"]["features"])),
+                    cur["intraday"].get("active_k", len(cur["intraday"]["features"]))))
+                return
+        except Exception as e:
+            print("[GUARD] Existing signal_models.json unreadable (%s); falling back to rebuild." % e)
+
     d_mod = build_daily_20d_model()
     i_mod = build_intraday_fusion_model()
-    now_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M")
     payload = {
         "updated_at": now_str,
         "schema_version": "2.0.0",
         "daily_20d": d_mod,
         "intraday": i_mod,
     }
-    out_p = os.path.join(REPO_ROOT, "data", "signal_models.json")
     with open(out_p, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     print("\nSaved data/signal_models.json v2.0.0 (%.1f KB)" % (os.path.getsize(out_p) / 1024.0))

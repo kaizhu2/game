@@ -199,17 +199,16 @@ def to_yahoo(code, mkt):
     return code
 
 
-def fetch_one(item):
-    code, mkt, name, sec = item
+def _fetch_yahoo_bars(code, mkt, rng):
     yf = to_yahoo(code, mkt)
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yf}?range=5y&interval=1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yf}?range={rng}&interval=1d"
     min_dt = HKEX_TICKER_REUSE_START.get(code)
     for attempt in range(3):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
             with urllib.request.urlopen(req, timeout=14) as r:
                 raw = r.read()
-                if r.headers.get("Content-Encoding") == "gzip":
+                if r.headers.get("Content-Encoding") == "gzip" or raw[:2] == b"\x1f\x8b":
                     raw = gzip.decompress(raw)
             d = json.loads(raw.decode("utf-8"))
             res = (d.get("chart") or {}).get("result")
@@ -245,71 +244,140 @@ def fetch_one(item):
                 ah = round(h * fac, 3)
                 al = round(l * fac, 3)
                 ac_r = round(ac, 3)
-                # Ensure valid OHLC geometry
                 ah = max(ah, ao, ac_r)
                 al = min(al, ao, ac_r)
                 if al <= 0.01:
                     continue
                 vol_i = int(v) if (v is not None and math.isfinite(v) and v >= 0) else 0
                 bars.append((dt, ao, ah, al, ac_r, vol_i))
-
-            if len(bars) < 200:
-                return None
-
-            # Reject <1.0 penny bars, suspended zero-volume flat bars, and >=4x / <=0.25x single-bar cliffs
-            clean = []
-            for b in bars:
-                if b[4] < 1.0:
-                    continue
-                if clean:
-                    if b[4] == clean[-1][4] and b[5] <= 0:
-                        continue
-                    ratio = b[4] / clean[-1][4]
-                    if ratio >= 4.0 or ratio <= 0.25:
-                        continue
-                clean.append(b)
-            if len(clean) < 200:
-                return None
-
-            # Compute summary metadata
-            cs = [b[4] for b in clean]
-            pk = cs[0]
-            mdd = 0.0
-            for x in cs:
-                if x > pk:
-                    pk = x
-                dd = (x / pk - 1.0) * 100.0
-                if dd < mdd:
-                    mdd = dd
-            r5y = (cs[-1] / cs[0] - 1.0) * 100.0
-
-            return {
-                "meta": {
-                    "c": code, "m": mkt, "n": name, "s": sec,
-                    "n_bars": len(clean), "first_dt": clean[0][0], "last_dt": clean[-1][0],
-                    "mdd_5y": round(mdd, 1), "r5y": round(r5y, 1),
-                    "has_crash40": mdd <= -40.0
-                },
-                "series": {
-                    "d": [b[0] for b in clean],
-                    "o": [b[1] for b in clean],
-                    "h": [b[2] for b in clean],
-                    "l": [b[3] for b in clean],
-                    "c": [b[4] for b in clean],
-                    "v": [b[5] for b in clean],
-                }
-            }
+            return bars
         except Exception:
             time.sleep(0.5 * (attempt + 1))
     return None
 
 
+def _clean_and_pack(code, mkt, name, sec, raw_bars):
+    # Sort chronologically, deduplicate by date, apply 3-gate hygiene (PX>=1.0, suspended flat filter, 4x cliff guard)
+    by_dt = {}
+    for b in raw_bars:
+        by_dt[b[0]] = b
+    bars = [by_dt[d] for d in sorted(by_dt.keys())]
+    clean = []
+    for b in bars:
+        if b[4] < 1.0:
+            continue
+        if clean:
+            if b[4] == clean[-1][4] and b[5] <= 0:
+                continue
+            ratio = b[4] / clean[-1][4]
+            if ratio >= 4.0 or ratio <= 0.25:
+                continue
+        clean.append(b)
+    if len(clean) < 200:
+        return None
+    # Keep rolling ~5Y window (max 1,350 trading days)
+    clean = clean[-1350:]
+    cs = [b[4] for b in clean]
+    pk = cs[0]
+    mdd = 0.0
+    for x in cs:
+        if x > pk:
+            pk = x
+        dd = (x / pk - 1.0) * 100.0
+        if dd < mdd:
+            mdd = dd
+    r5y = (cs[-1] / cs[0] - 1.0) * 100.0
+    return {
+        "meta": {
+            "c": code, "m": mkt, "n": name, "s": sec,
+            "n_bars": len(clean), "first_dt": clean[0][0], "last_dt": clean[-1][0],
+            "mdd_5y": round(mdd, 1), "r5y": round(r5y, 1),
+            "has_crash40": mdd <= -40.0
+        },
+        "series": {
+            "d": [b[0] for b in clean],
+            "o": [b[1] for b in clean],
+            "h": [b[2] for b in clean],
+            "l": [b[3] for b in clean],
+            "c": [b[4] for b in clean],
+            "v": [b[5] for b in clean],
+        }
+    }
+
+
+def _series_to_bars(ser):
+    ds, os_, hs, ls, cs, vs = ser["d"], ser["o"], ser["h"], ser["l"], ser["c"], ser["v"]
+    return [(ds[i], os_[i], hs[i], ls[i], cs[i], vs[i]) for i in range(len(ds))]
+
+
+def fetch_one_incremental(args):
+    item, existing_ser, force_full = args
+    code, mkt, name, sec = item
+    if existing_ser and len(existing_ser.get("d", [])) >= 200 and not force_full:
+        old_bars = _series_to_bars(existing_ser)
+        old_map = {b[0]: b[4] for b in old_bars}
+        inc_bars = _fetch_yahoo_bars(code, mkt, "1mo")
+        if inc_bars:
+            # Check for dividend/split adjclose drift on overlapping dates (>0.5% triggers full 5Y refresh)
+            drifted = False
+            for b in inc_bars:
+                if b[0] in old_map and old_map[b[0]] > 0:
+                    if abs(b[4] / old_map[b[0]] - 1.0) > 0.005:
+                        drifted = True
+                        break
+            if not drifted:
+                new_added = sum(1 for b in inc_bars if b[0] not in old_map)
+                packed = _clean_and_pack(code, mkt, name, sec, old_bars + inc_bars)
+                if packed:
+                    return packed, ("inc", new_added)
+            else:
+                full_bars = _fetch_yahoo_bars(code, mkt, "5y")
+                if full_bars:
+                    packed = _clean_and_pack(code, mkt, name, sec, full_bars)
+                    if packed:
+                        return packed, ("adj_full", max(0, len(packed["series"]["d"]) - len(old_bars)))
+        # Fetch failed -> safely retain existing verified series
+        packed = _clean_and_pack(code, mkt, name, sec, old_bars)
+        if packed:
+            return packed, ("retained", 0)
+        return None, ("failed", 0)
+
+    # Full 5Y fetch (initial or --full)
+    full_bars = _fetch_yahoo_bars(code, mkt, "5y")
+    if full_bars:
+        packed = _clean_and_pack(code, mkt, name, sec, full_bars)
+        if packed:
+            return packed, ("full", len(packed["series"]["d"]))
+    if existing_ser and len(existing_ser.get("d", [])) >= 200:
+        packed = _clean_and_pack(code, mkt, name, sec, _series_to_bars(existing_ser))
+        if packed:
+            return packed, ("retained", 0)
+    return None, ("failed", 0)
+
+
 def main():
+    import sys
+    force_full = "--full" in sys.argv
     os.makedirs(OUT_DIR, exist_ok=True)
     now_str = datetime.now(BJT).strftime("%Y-%m-%d %H:%M")
+
+    # Load existing shards for incremental merge & failure fallback
+    existing = {"US": {}, "HK": {}, "A": {}}
+    for mk in ("US", "HK", "A"):
+        p = os.path.join(OUT_DIR, f"daily_{mk}.json")
+        if os.path.isfile(p):
+            try:
+                existing[mk] = json.load(open(p, "r", encoding="utf-8")).get("stocks", {})
+            except Exception:
+                existing[mk] = {}
+
+    tasks = [(it, existing.get(it[1], {}).get(it[0]), force_full) for it in UNIVERSE]
     results = []
+    stats = {"inc": 0, "adj_full": 0, "full": 0, "retained": 0, "failed": 0, "new_bars": 0}
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-        for res in ex.map(fetch_one, UNIVERSE):
+        for res, (mode, added) in ex.map(fetch_one_incremental, tasks):
+            stats[mode] = stats.get(mode, 0) + 1
+            stats["new_bars"] += added
             if res:
                 results.append(res)
 
@@ -324,7 +392,7 @@ def main():
     counts = {k: len(v) for k, v in shards.items()}
     idx_obj = {
         "updated_at": now_str,
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "asof_date": asof,
         "n_stocks": len(metas),
         "counts": counts,
@@ -340,7 +408,7 @@ def main():
             json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         print(f"  wrote data/daily_{mk}.json ({len(data)} stocks, {os.path.getsize(outp):,} bytes)")
 
-    print(f"DONE: {len(metas)}/{len(UNIVERSE)} stocks built, asof={asof}, counts={counts}")
+    print(f"DONE: {len(metas)}/{len(UNIVERSE)} stocks built, asof={asof}, counts={counts}, incremental_stats={stats}")
 
 
 if __name__ == "__main__":
