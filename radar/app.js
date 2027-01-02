@@ -22,6 +22,7 @@
     liveIntraSess: null,
     analogueOpen: false,
     analogueScope: 'cross',
+    analogueExpanded: false,
     lastAnalogues: null,
     analogueMeta: null,
     analogueBins: {},
@@ -1501,13 +1502,22 @@
           z: 7
         });
       });
+      var wCurve = (anaRes.wAvg20 && anaRes.wAvg20.length === 20) ? anaRes.wAvg20 : null;
       for (var ak = 0; ak < 20 && (limRel + 1 + ak) < dts.length; ak++) {
-        var smR = 0;
-        for (var k5 = 0; k5 < anaRes.top5.length; k5++) smR += anaRes.top5[k5].fwd20[ak];
-        avgProj[limRel + 1 + ak] = +(px0 * (1 + (smR / anaRes.top5.length) / 100)).toFixed(ndP);
+        var avgR;
+        if (wCurve) {
+          avgR = wCurve[ak];
+        } else {
+          var smR = 0;
+          for (var k5 = 0; k5 < anaRes.top5.length; k5++) smR += anaRes.top5[k5].fwd20[ak];
+          avgR = smR / anaRes.top5.length;
+        }
+        avgProj[limRel + 1 + ak] = +(px0 * (1 + avgR / 100)).toFixed(ndP);
       }
+      var nPool = (anaRes.top20 && anaRes.top20.length) ? anaRes.top20.length : anaRes.top5.length;
+      var avgName = 'Top-' + nPool + (anaRes.isExcess ? '加权超额推演' : '加权均值推演');
       series.push({
-        name: '5盘面均值预测',
+        name: avgName,
         type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: avgProj, showSymbol: false, smooth: 0.15,
         lineStyle: { width: 2.8, type: 'dashed', color: dark ? '#f8fafc' : '#0f172a' },
         itemStyle: { color: dark ? '#f8fafc' : '#0f172a' },
@@ -2101,7 +2111,7 @@
     var pQ = q.path20;
     var inv127 = 1 / 127;
 
-    // Maintain Top-40 candidates during single linear scan (<20ms for 75k records)
+    // Maintain Top-140 candidates during single linear scan (<20ms for 75k records) to ensure 20 distinct stocks
     var best = [];
     var minSim = -2;
     for (var r = 0; r < nRec; r++) {
@@ -2115,27 +2125,27 @@
       for (var ks = 0; ks < 8; ks++) dotS += stU[ks] * i8[off + 24 + ks];
       var pCorr = dotP * inv127, sCos = dotS * inv127;
       var sim = 0.55 * pCorr + 0.45 * sCos;
-      if (best.length < 40 || sim > minSim) {
+      if (best.length < 140 || sim > minSim) {
         best.push({ r: r, off: off, sIdx: dv.getUint16(off, true), date: dtStr, sim: sim, pCorr: pCorr, sCos: sCos });
-        if (best.length > 60) {
+        if (best.length > 180) {
           best.sort(function (a, b) { return b.sim - a.sim; });
-          best.length = 40;
-          minSim = best[39].sim;
+          best.length = 140;
+          minSim = best[139].sim;
         }
       }
     }
     best.sort(function (a, b) { return b.sim - a.sim; });
 
-    // Pick Top-5 distinct stocks (diverse cross-stock showcase!)
-    var top5 = [], usedStock = {};
-    for (var bi = 0; bi < best.length && top5.length < 5; bi++) {
+    // Pick Top-20 distinct stocks (Top-5 charted individually + Top-20 similarity-weighted mean!)
+    var top20 = [], usedStock = {};
+    for (var bi = 0; bi < best.length && top20.length < 20; bi++) {
       var cand = best[bi];
       if (usedStock[cand.sIdx]) continue;
       usedStock[cand.sIdx] = true;
       var stPair = stocks[cand.sIdx] || ['?', '?'];
       var fwd20 = [];
       for (var fk = 0; fk < 20; fk++) fwd20.push(+(i8[cand.off + 32 + fk] * (meta.fwd_scale || 0.5)).toFixed(2));
-      top5.push({
+      top20.push({
         code: stPair[0],
         name: stPair[1],
         date: cand.date,
@@ -2149,7 +2159,43 @@
         ret20: fwd20[19]
       });
     }
-    return { t0Date: curBars.d[t0], scope: 'cross', poolDesc: mkt + ' 全市场 ' + mInfo.n_stocks + ' 股 5年 BBG 索引（' + nRec.toLocaleString() + ' 盘面 · 严格PIT截止 ' + cutDate + '）', top5: top5 };
+    var wStat = computeWeightedAnalogueStats(top20);
+    var isExcess = (meta.fwd_mode === 'excess');
+    return {
+      t0Date: curBars.d[t0],
+      scope: 'cross',
+      isExcess: isExcess,
+      poolDesc: mkt + ' 全市场 ' + mInfo.n_stocks + ' 股 5年 BBG 索引（' + nRec.toLocaleString() + ' 盘面 · Top-' + top20.length + ' 相似度加权' + (isExcess ? '超额收益' : '') + ' · 严格PIT截止 ' + cutDate + '）',
+      top5: top20.slice(0, 5),
+      top20: top20,
+      wAvg20: wStat.wAvg20,
+      stats20: wStat
+    };
+  }
+
+  function computeWeightedAnalogueStats(list) {
+    var wAvg20 = [];
+    if (!list || !list.length) return { wAvg20: wAvg20, aSim: 0, a5: 0, a10: 0, a20: 0, w5: 0, w10: 0, w20: 0 };
+    var wSum = 0, simSum = 0, s5 = 0, s10 = 0, s20 = 0, p5 = 0, p10 = 0, p20 = 0;
+    for (var k = 0; k < 20; k++) wAvg20.push(0);
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var w = Math.max(0.01, isFinite(it.sim) ? it.sim : 0.5);
+      wSum += w;
+      simSum += (it.simPct || 0);
+      s5 += w * it.ret5; s10 += w * it.ret10; s20 += w * it.ret20;
+      if (it.ret5 > 0) p5 += w;
+      if (it.ret10 > 0) p10 += w;
+      if (it.ret20 > 0) p20 += w;
+      for (var fk = 0; fk < 20; fk++) wAvg20[fk] += w * (it.fwd20[fk] || 0);
+    }
+    for (var m = 0; m < 20; m++) wAvg20[m] = +(wAvg20[m] / wSum).toFixed(2);
+    return {
+      wAvg20: wAvg20,
+      aSim: simSum / list.length,
+      a5: s5 / wSum, a10: s10 / wSum, a20: s20 / wSum,
+      w5: p5 / wSum * 100, w10: p10 / wSum * 100, w20: p20 / wSum * 100
+    };
   }
 
   function findTop5SelfAnalogues(longBars, targetDt, sym) {
@@ -2214,21 +2260,31 @@
       cands.push({ idx: j, sim: 0.55 * dotP + 0.45 * dotS, pathCorr: dotP, stateCos: dotS });
     }
     cands.sort(function (a, b) { return b.sim - a.sim; });
-    var top5 = [];
-    for (var ci = 0; ci < cands.length && top5.length < 5; ci++) {
+    var top20 = [];
+    for (var ci = 0; ci < cands.length && top20.length < 20; ci++) {
       var cand = cands[ci], tooClose = false;
-      for (var ti2 = 0; ti2 < top5.length; ti2++) if (Math.abs(cand.idx - top5[ti2].idx) < 15) { tooClose = true; break; }
+      for (var ti2 = 0; ti2 < top20.length; ti2++) if (Math.abs(cand.idx - top20[ti2].idx) < 15) { tooClose = true; break; }
       if (tooClose) continue;
       var idx = cand.idx, px0 = c[idx], fwd20 = [];
       for (var fk = 1; fk <= 20; fk++) fwd20.push(px0 > 0 ? +((c[idx + fk] / px0 - 1) * 100).toFixed(2) : 0);
-      top5.push({
+      top20.push({
         idx: idx, code: sym.code, name: sym.name || sym.code, date: d[idx],
         sim: cand.sim, simPct: +(clamp(cand.sim, 0, 0.999) * 100).toFixed(1),
         pathPct: +(clamp(cand.pathCorr, -1, 1) * 100).toFixed(0), statePct: +(clamp(cand.stateCos, -1, 1) * 100).toFixed(0),
         fwd20: fwd20, ret5: fwd20[4], ret10: fwd20[9], ret20: fwd20[19]
       });
     }
-    return { t0Date: d[t0], scope: 'self', poolDesc: '本股 ' + (longBars.source || ('历史' + n + '日')) + '（有效候选 ' + (t0 - 65) + ' 日 · 严格PIT截止 T0 前25日）', top5: top5 };
+    var wStat = computeWeightedAnalogueStats(top20);
+    return {
+      t0Date: d[t0],
+      scope: 'self',
+      isExcess: false,
+      poolDesc: '本股 ' + (longBars.source || ('历史' + n + '日')) + '（有效候选 ' + (t0 - 65) + ' 日 · Top-' + top20.length + ' 相似度加权 · 严格PIT截止 T0 前25日）',
+      top5: top20.slice(0, 5),
+      top20: top20,
+      wAvg20: wStat.wAvg20,
+      stats20: wStat
+    };
   }
 
   function renderAnaloguesPanel() {
@@ -2262,31 +2318,42 @@
         if (tblEl) tblEl.innerHTML = '<div style="font-size:12px;color:var(--ink3)">当前标的可用历史长度不足以匹配 5 个独立相似盘面。</div>';
         return;
       }
+      var top20 = (res.top20 && res.top20.length) ? res.top20 : res.top5;
       var top5 = res.top5, ud = upDownColors();
-      var avg = function (k) { return top5.reduce(function (a, b) { return a + b[k]; }, 0) / top5.length; };
-      var win = function (k) { return top5.filter(function (x) { return x[k] > 0; }).length / top5.length * 100; };
-      var a5 = avg('ret5'), a10 = avg('ret10'), a20 = avg('ret20');
-      var w5 = win('ret5'), w10 = win('ret10'), w20 = win('ret20');
-      var aSim = avg('simPct');
+      var st20 = res.stats20 || computeWeightedAnalogueStats(top20);
+      var a5 = st20.a5, a10 = st20.a10, a20 = st20.a20;
+      var w5 = st20.w5, w10 = st20.w10, w20 = st20.w20;
+      var aSim = st20.aSim;
+      var nAna = top20.length;
+      var retTag = res.isExcess ? '超额' : '均值';
+      var colTag = res.isExcess ? '(超额)' : '';
       if (metaEl) metaEl.textContent = res.poolDesc;
       if (kpiEl) {
         kpiEl.innerHTML =
-          '<div class="ana-kpi"><div class="k">Top-5 平均相似度</div><div class="v" style="color:var(--blue)">' + aSim.toFixed(1) + '%</div></div>' +
-          '<div class="ana-kpi"><div class="k">后续 T+5 胜率 / 均值</div><div class="v" style="color:' + (a5 >= 0 ? ud.up : ud.dn) + '">' + w5.toFixed(0) + '% · ' + fmtSgn(a5, 2, '%') + '</div></div>' +
-          '<div class="ana-kpi"><div class="k">后续 T+10 胜率 / 均值</div><div class="v" style="color:' + (a10 >= 0 ? ud.up : ud.dn) + '">' + w10.toFixed(0) + '% · ' + fmtSgn(a10, 2, '%') + '</div></div>' +
-          '<div class="ana-kpi"><div class="k">后续 T+20 胜率 / 均值</div><div class="v" style="color:' + (a20 >= 0 ? ud.up : ud.dn) + '">' + w20.toFixed(0) + '% · ' + fmtSgn(a20, 2, '%') + '</div></div>';
+          '<div class="ana-kpi"><div class="k">Top-' + nAna + ' 均相似度</div><div class="v" style="color:var(--blue)">' + aSim.toFixed(1) + '%</div></div>' +
+          '<div class="ana-kpi"><div class="k">Top-' + nAna + ' T+5 胜率 / ' + retTag + '</div><div class="v" style="color:' + (a5 >= 0 ? ud.up : ud.dn) + '">' + w5.toFixed(0) + '% · ' + fmtSgn(a5, 2, '%') + '</div></div>' +
+          '<div class="ana-kpi"><div class="k">Top-' + nAna + ' T+10 胜率 / ' + retTag + '</div><div class="v" style="color:' + (a10 >= 0 ? ud.up : ud.dn) + '">' + w10.toFixed(0) + '% · ' + fmtSgn(a10, 2, '%') + '</div></div>' +
+          '<div class="ana-kpi"><div class="k">Top-' + nAna + ' T+20 胜率 / ' + retTag + '</div><div class="v" style="color:' + (a20 >= 0 ? ud.up : ud.dn) + '">' + w20.toFixed(0) + '% · ' + fmtSgn(a20, 2, '%') + '</div></div>';
       }
       var palette = ['#f59e0b', '#10b981', '#a855f7', '#ec4899', '#06b6d4'];
-      if (tblEl) {
+      function drawAnaTable() {
+        if (!tblEl) return;
+        var rows = state.analogueExpanded ? top20 : top5;
+        var toggleHtml = (top20.length > 5)
+          ? '<div style="margin-top:8px;text-align:center"><button type="button" id="btnAnaToggle20" class="btn-sm" style="font-size:11.5px;padding:4px 12px">' + (state.analogueExpanded ? ('收起至 Top-5 典型盘面') : ('展开全部 Top-' + top20.length + ' 独立相似股明细')) + '</button></div>'
+          : '';
         tblEl.innerHTML =
           '<table class="ana-tbl"><thead><tr>' +
-          '<th>排名 &amp; 相似标的</th><th>历史截点 T0</th><th>综合相似度</th><th>路径 / 指标</th><th>后续 T+5</th><th>后续 T+10</th><th>后续 T+20</th>' +
+          '<th>排名 &amp; 相似标的</th><th>历史截点 T0</th><th>综合相似度</th><th>路径 / 指标</th><th>后续 T+5' + colTag + '</th><th>后续 T+10' + colTag + '</th><th>后续 T+20' + colTag + '</th>' +
           '</tr></thead><tbody>' +
-          top5.map(function (it, idx) {
+          rows.map(function (it, idx) {
             var c5 = it.ret5 >= 0 ? ud.up : ud.dn, c10 = it.ret10 >= 0 ? ud.up : ud.dn, c20 = it.ret20 >= 0 ? ud.up : ud.dn;
             var nmTxt = (it.name && it.name !== it.code) ? (' ' + it.name) : '';
+            var dotHtml = idx < 5
+              ? '<span class="ana-dot" style="background:' + palette[idx % palette.length] + '"></span>'
+              : '<span class="ana-dot" style="background:var(--ink3);opacity:0.45"></span>';
             return '<tr>' +
-              '<td><span class="ana-dot" style="background:' + palette[idx % palette.length] + '"></span><b>#' + (idx + 1) + ' ' + it.code + '</b><span style="color:var(--ink2)">' + nmTxt + '</span></td>' +
+              '<td>' + dotHtml + '<b>#' + (idx + 1) + ' ' + it.code + '</b><span style="color:var(--ink2)">' + nmTxt + '</span></td>' +
               '<td><b>' + it.date + '</b></td>' +
               '<td><b style="color:var(--blue)">' + it.simPct + '%</b></td>' +
               '<td style="color:var(--ink2)">路径 ' + it.pathPct + '% · 指标 ' + it.statePct + '%</td>' +
@@ -2295,8 +2362,11 @@
               '<td style="color:' + c20 + ';font-weight:700">' + fmtSgn(it.ret20, 2, '%') + '</td>' +
             '</tr>';
           }).join('') +
-          '</tbody></table>';
+          '</tbody></table>' + toggleHtml;
+        var tBtn = document.getElementById('btnAnaToggle20');
+        if (tBtn) tBtn.onclick = function () { state.analogueExpanded = !state.analogueExpanded; drawAnaTable(); };
       }
+      drawAnaTable();
     });
   }
 

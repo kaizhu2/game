@@ -177,12 +177,12 @@ details.method-fold summary::-webkit-details-marker{display:none}
         <input id="chkDailyVerify" type="checkbox" checked> 回放时显示事后 20D 真实走势对照
       </label>
       <button id="btnDailyScrubNow" class="btn-sm" type="button">回到最新</button>
-      <button id="btnAnalogues" class="btn-sm" type="button" style="border-color:var(--blue);color:var(--blue);font-weight:700">🔍 历史最像 5 盘面</button>
+      <button id="btnAnalogues" class="btn-sm" type="button" style="border-color:var(--blue);color:var(--blue);font-weight:700">🔍 历史相似 Top-20</button>
     </div>
     <div id="chartDaily" class="chart-main" style="height:420px"></div>
     <div id="analoguePanel" class="ana-panel">
       <div class="ana-hd">
-        <h3 id="anaTitle">🔍 历史最像 5 个盘面 &amp; 后续 20D 走势延展（已直接叠加至上方日 K 图右侧）</h3>
+        <h3 id="anaTitle">🔍 历史相似 Top-20 加权超额推演 &amp; Top-5 典型走势（已叠加至上方日 K 右侧）</h3>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <button id="btnAnaScopeCross" class="btn-sm on" type="button">🌐 同市场跨股匹配</button>
           <button id="btnAnaScopeSelf" class="btn-sm" type="button">📌 仅看本股历史</button>
@@ -261,6 +261,6 @@ details.method-fold summary::-webkit-details-marker{display:none}
 </div>
 
 <script src="../colorscheme.js"></script>
-<script src="./app.js?v=64"></script>
+<script src="./app.js?v=top20v2"></script>
 </body>
 </html>
