@@ -90,6 +90,21 @@ details.method-fold summary{cursor:pointer;font-weight:800;font-size:13.5px;colo
 details.method-fold summary::-webkit-details-marker{display:none}
 .method-body{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
 .src-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(43,95,138,.11);color:var(--blue);font-weight:700}
+.t0-checkup-box{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel2)}
+.t0-checkup-box summary{cursor:pointer;font-weight:800;font-size:12.5px;color:var(--ink);display:flex;align-items:center;justify-content:space-between;list-style:none}
+.t0-checkup-box summary::-webkit-details-marker{display:none}
+.ana-panel{display:none;margin-top:10px;border:1.5px solid rgba(37,99,235,.35);border-radius:12px;padding:12px 14px;background:var(--panel2)}
+.ana-panel.open{display:block}
+.ana-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ana-hd h3{margin:0;font-size:13.5px;font-weight:800;color:var(--ink)}
+.ana-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+.ana-kpi{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--panel)}
+.ana-kpi .k{font-size:11px;color:var(--ink3);font-weight:600}
+.ana-kpi .v{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:2px}
+.ana-tbl{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.ana-tbl th,.ana-tbl td{padding:6px 8px;border-bottom:1px solid var(--line2);text-align:left;font-variant-numeric:tabular-nums}
+.ana-tbl th{font-size:11px;color:var(--ink3);font-weight:700}
+.ana-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
 </style>
 <link rel="stylesheet" href="../common.css">
 <link rel="stylesheet" href="../shared/unified-ui.css">
@@ -104,7 +119,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
 <script src="../shared/vendor/echarts.min.js"></script>
 <script src="../shared/unified-echarts.js?v=2"></script>
 <script src="../shared/game-account.js"></script>
-<script src="../shared/game-coach.js?v=60"></script>
+<script src="../shared/game-coach.js?v=61"></script>
 </head>
 <body data-theme-control="1" data-color-control="1">
 
@@ -162,9 +177,29 @@ details.method-fold summary::-webkit-details-marker{display:none}
         <input id="chkDailyVerify" type="checkbox" checked> 回放时显示事后 20D 真实走势对照
       </label>
       <button id="btnDailyScrubNow" class="btn-sm" type="button">回到最新</button>
+      <button id="btnAnalogues" class="btn-sm" type="button" style="border-color:var(--blue);color:var(--blue);font-weight:700">🔍 历史最像 5 盘面</button>
     </div>
     <div id="chartDaily" class="chart-main" style="height:420px"></div>
     <div id="dailySignalPanel" class="sig-panel">加载日 K 20D 模型预测中…</div>
+    <div id="analoguePanel" class="ana-panel">
+      <div class="ana-hd">
+        <h3 id="anaTitle">🔍 历史最像 5 个盘面 &amp; 后续 20D 走势叠加</h3>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span id="anaMeta" style="font-size:11px;color:var(--ink3)">严格 PIT 匹配（仅搜索 T0 之前 25 个交易日以上历史）</span>
+          <button id="btnCloseAnalogues" class="btn-sm" type="button">收起</button>
+        </div>
+      </div>
+      <div id="anaKpis" class="ana-kpis"></div>
+      <div id="chartAnalogues" style="width:100%;height:300px"></div>
+      <div id="anaTableWrap"></div>
+    </div>
+    <details id="dailyT0Checkup" class="t0-checkup-box" open>
+      <summary>
+        <span id="t0CheckupTitle">📐 当前 T0 全维盘面体检（均线 / 布林 / MACD / RSI / 量价 OBV / ATR / VCP）</span>
+        <span style="font-size:11px;color:var(--ink3);font-weight:600">点击展开/收起</span>
+      </summary>
+      <div id="dailyT0CheckupBody" style="margin-top:8px;font-size:12px;color:var(--ink3)">加载 T0 盘面体检中…</div>
+    </details>
   </div>
 
   <!-- CHART 2: REAL-TIME INTRADAY TAPE + INTRADAY FUSION MODEL VERDICT -->
@@ -225,6 +260,6 @@ details.method-fold summary::-webkit-details-marker{display:none}
 </div>
 
 <script src="../colorscheme.js"></script>
-<script src="./app.js?v=61"></script>
+<script src="./app.js?v=62"></script>
 </body>
 </html>

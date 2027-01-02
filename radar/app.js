@@ -20,6 +20,8 @@
     quote: null,
     dailyBars: null,
     liveIntraSess: null,
+    analogueOpen: false,
+    longDailyCache: {},
     intraSess: null,
     intraSessions: null,
     dailyScrubIdx: null,
@@ -1818,6 +1820,351 @@
       '</div>' + ernHtml;
   }
 
+  function renderDailyT0Checkup(subBars, dE) {
+    var body = document.getElementById('dailyT0CheckupBody');
+    var titleEl = document.getElementById('t0CheckupTitle');
+    if (!body) return;
+    if (!subBars || !subBars.c || subBars.c.length < 65 || !window.WBCoach || typeof WBCoach.analyzeSetup !== 'function') {
+      body.innerHTML = '日 K 数据不足（需至少 65 个交易日）或体检引擎加载中。';
+      return;
+    }
+    var n = subBars.c.length;
+    var ohlc = new Array(n);
+    for (var i = 0; i < n; i++) ohlc[i] = [subBars.o[i], subBars.c[i], subBars.l[i], subBars.h[i]];
+    var mk = (state.sym && state.sym.mkt) || 'US';
+    var setup = WBCoach.analyzeSetup(ohlc, subBars.v, n - 1, { market: mk });
+    if (titleEl) {
+      var dtLbl = (dE && dE.t0Date) ? dE.t0Date : subBars.d[n - 1];
+      titleEl.textContent = '📐 当前 T0 全维盘面体检（截点 ' + dtLbl + ' · 严格零未来泄露）';
+    }
+    if (setup && typeof WBCoach.renderSetupTableHtml === 'function') {
+      body.innerHTML = WBCoach.renderSetupTableHtml(setup);
+    } else {
+      body.innerHTML = '暂无法生成 T0 盘面体检表。';
+    }
+  }
+
+  function fetchLongHistoryForAnalogues(sym, curDailyBars) {
+    if (!sym) return Promise.resolve(curDailyBars);
+    var cacheKey = sym.mkt + ':' + sym.code;
+    if (state.longDailyCache[cacheKey]) return Promise.resolve(state.longDailyCache[cacheKey]);
+
+    function mergeBars(baseB, newerB) {
+      if (!baseB || !baseB.c || !baseB.c.length) return newerB;
+      if (!newerB || !newerB.c || !newerB.c.length) return baseB;
+      var byD = {};
+      for (var i = 0; i < baseB.d.length; i++) byD[baseB.d[i]] = [baseB.o[i], baseB.h[i], baseB.l[i], baseB.c[i], baseB.v[i]];
+      for (var j = 0; j < newerB.d.length; j++) byD[newerB.d[j]] = [newerB.o[j], newerB.h[j], newerB.l[j], newerB.c[j], newerB.v[j]];
+      var ks = Object.keys(byD).sort();
+      var d = [], o = [], h = [], l = [], c = [], v = [];
+      for (var k = 0; k < ks.length; k++) {
+        var r = byD[ks[k]];
+        d.push(ks[k]); o.push(r[0]); h.push(r[1]); l.push(r[2]); c.push(r[3]); v.push(r[4]);
+      }
+      return { d: d, o: o, h: h, l: l, c: c, v: v, source: baseB.source || newerB.source };
+    }
+
+    var mk = sym.mkt;
+    var pLocal = state.localDailyShards[mk]
+      ? Promise.resolve(state.localDailyShards[mk])
+      : WBFetch.fetchJSON('../data/daily_' + mk + '.json').then(function (x) {
+          state.localDailyShards[mk] = x.stocks || {};
+          return state.localDailyShards[mk];
+        }).catch(function () { return {}; });
+
+    return pLocal.then(function (sh) {
+      var rec = sh[sym.code] || sh[sym.code.replace(/\./g, '-')];
+      if (rec && rec.c && rec.c.length >= 400) {
+        var merged5y = mergeBars({ d: rec.d, o: rec.o, h: rec.h, l: rec.l, c: rec.c, v: rec.v, source: '5年机构历史库 (' + rec.c.length + '日)' }, curDailyBars);
+        state.longDailyCache[cacheKey] = merged5y;
+        return merged5y;
+      }
+      if (!sym.txCands || !sym.txCands.length) return curDailyBars;
+      var tx = sym.txCands[0];
+      var url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=' + encodeURIComponent(tx) + ',day,,,1000,qfq';
+      return fetchWithTimeout(url, 3800).then(function (j) {
+        var box = j && j.data && j.data[tx];
+        var arr = box && (box.qfqday || box.day);
+        if (!Array.isArray(arr) || arr.length < 150) return curDailyBars;
+        var d = [], o = [], h = [], l = [], c = [], v = [];
+        for (var i = 0; i < arr.length; i++) {
+          var r = arr[i];
+          var op = parseFloat(r[1]), cl = parseFloat(r[2]), hi = parseFloat(r[3]), lo = parseFloat(r[4]), vl = (parseFloat(r[5]) || 0) * (/^(sh|sz)/.test(tx) ? 100 : 1);
+          if (!isFinite(cl) || cl <= 0) continue;
+          if (!isFinite(op) || op <= 0) op = cl;
+          if (!isFinite(hi) || hi <= 0) hi = Math.max(op, cl);
+          if (!isFinite(lo) || lo <= 0) lo = Math.min(op, cl);
+          d.push(String(r[0]).slice(0, 10)); o.push(op); c.push(cl); h.push(hi); l.push(lo); v.push(vl);
+        }
+        var mergedLive = mergeBars({ d: d, o: o, h: h, l: l, c: c, v: v, source: '腾讯近' + c.length + '日前复权历史' }, curDailyBars);
+        state.longDailyCache[cacheKey] = mergedLive;
+        return mergedLive;
+      }).catch(function () { return curDailyBars; });
+    });
+  }
+
+  function findTop5Analogues(longBars, targetDt) {
+    if (!longBars || !longBars.c || longBars.c.length < 110) return null;
+    var d = longBars.d, c = longBars.c, h = longBars.h, l = longBars.l, v = longBars.v;
+    var n = c.length;
+    var t0 = -1;
+    for (var ti = n - 1; ti >= 0; ti--) {
+      if (d[ti] <= targetDt) { t0 = ti; break; }
+    }
+    if (t0 < 95) return null;
+
+    var ma20 = WBCoach.sma(c, 20);
+    var ma60 = WBCoach.sma(c, 60);
+    var boll = WBCoach.bollinger(c, 20, 2);
+    var macd = WBCoach.macd(c, 12, 26, 9);
+    var rsi = WBCoach.rsiSeries(c, 14);
+
+    function stateVec(idx) {
+      var px = c[idx];
+      if (!px || !isFinite(ma60[idx]) || !isFinite(ma20[idx])) return null;
+      var bias20 = (px / ma20[idx] - 1) * 100;
+      var bias60 = (px / ma60[idx] - 1) * 100;
+      var bUp = boll.up[idx], bDn = boll.dn[idx];
+      var pctB = (bUp > bDn) ? ((px - bDn) / (bUp - bDn)) : 0.5;
+      var mH = clamp((macd.hist[idx] || 0) / px * 100, -6, 6);
+      var rV = isFinite(rsi[idx]) ? rsi[idx] : 50;
+      var v5 = 0, v20 = 0, rSq = 0;
+      for (var k = idx - 19; k <= idx; k++) {
+        v20 += (v[k] || 0);
+        if (k >= idx - 4) v5 += (v[k] || 0);
+        if (k > 0 && c[k - 1] > 0) { var rr = c[k] / c[k - 1] - 1; rSq += rr * rr; }
+      }
+      var volR = Math.log(clamp(v20 > 0 ? ((v5 / 5) / (v20 / 20)) : 1, 0.2, 4.0));
+      var rv20 = Math.sqrt(rSq / 20) * 100;
+      var hi250 = px;
+      for (var w = Math.max(0, idx - 249); w <= idx; w++) if (h[w] > hi250) hi250 = h[w];
+      var hiProx = hi250 > 0 ? (px / hi250) : 0.85;
+      return [bias20, bias60, rV, pctB, mH, rv20, volR, hiProx];
+    }
+    function normPath20(idx) {
+      var base = c[idx - 19];
+      if (!base || base <= 0) return null;
+      var arr = new Array(20), sum = 0;
+      for (var k = 0; k < 20; k++) { arr[k] = c[idx - 19 + k] / base - 1; sum += arr[k]; }
+      var mean = sum / 20, sq = 0;
+      for (var k2 = 0; k2 < 20; k2++) { arr[k2] -= mean; sq += arr[k2] * arr[k2]; }
+      var norm = Math.sqrt(sq);
+      if (norm < 1e-6) return null;
+      for (var k3 = 0; k3 < 20; k3++) arr[k3] /= norm;
+      return arr;
+    }
+
+    var allStates = new Array(t0 + 1);
+    var sums = [0, 0, 0, 0, 0, 0, 0, 0], sqs = [0, 0, 0, 0, 0, 0, 0, 0], cnt = 0;
+    for (var ii = 65; ii <= t0; ii++) {
+      var sv = stateVec(ii);
+      allStates[ii] = sv;
+      if (sv) {
+        cnt++;
+        for (var m = 0; m < 8; m++) { sums[m] += sv[m]; sqs[m] += sv[m] * sv[m]; }
+      }
+    }
+    if (cnt < 30 || !allStates[t0]) return null;
+    var muS = [], sdS = [];
+    for (var m2 = 0; m2 < 8; m2++) {
+      var mu = sums[m2] / cnt;
+      var vr = Math.max(1e-6, sqs[m2] / cnt - mu * mu);
+      muS.push(mu); sdS.push(Math.sqrt(vr));
+    }
+    function stdUnit(sv) {
+      var u = new Array(8), sq = 0;
+      for (var m = 0; m < 8; m++) { var z = clamp((sv[m] - muS[m]) / sdS[m], -3.5, 3.5); u[m] = z; sq += z * z; }
+      var nm = Math.sqrt(sq) || 1;
+      for (var m3 = 0; m3 < 8; m3++) u[m3] /= nm;
+      return u;
+    }
+
+    var curPath = normPath20(t0);
+    var curStateU = stdUnit(allStates[t0]);
+    if (!curPath) return null;
+
+    var cands = [];
+    for (var j = 65; j <= t0 - 25; j++) {
+      var svJ = allStates[j];
+      var pJ = normPath20(j);
+      if (!svJ || !pJ) continue;
+      var dotP = 0;
+      for (var kp = 0; kp < 20; kp++) dotP += curPath[kp] * pJ[kp];
+      var uJ = stdUnit(svJ);
+      var dotS = 0;
+      for (var ks = 0; ks < 8; ks++) dotS += curStateU[ks] * uJ[ks];
+      var sim = 0.55 * dotP + 0.45 * dotS;
+      cands.push({ idx: j, sim: sim, pathCorr: dotP, stateCos: dotS });
+    }
+    cands.sort(function (a, b) { return b.sim - a.sim; });
+
+    var top5 = [];
+    for (var ci = 0; ci < cands.length && top5.length < 5; ci++) {
+      var cand = cands[ci];
+      var tooClose = false;
+      for (var ti2 = 0; ti2 < top5.length; ti2++) {
+        if (Math.abs(cand.idx - top5[ti2].idx) < 15) { tooClose = true; break; }
+      }
+      if (tooClose) continue;
+      var idx = cand.idx, px0 = c[idx];
+      var curve = [];
+      for (var off = -19; off <= 20; off++) {
+        var ix = idx + off;
+        curve.push(px0 > 0 ? +((c[ix] / px0 - 1) * 100).toFixed(2) : 0);
+      }
+      top5.push({
+        idx: idx,
+        date: d[idx],
+        sim: cand.sim,
+        simPct: +(clamp(cand.sim, 0, 0.999) * 100).toFixed(1),
+        pathPct: +(clamp(cand.pathCorr, -1, 1) * 100).toFixed(0),
+        statePct: +(clamp(cand.stateCos, -1, 1) * 100).toFixed(0),
+        curve: curve,
+        ret5: +((c[idx + 5] / px0 - 1) * 100).toFixed(2),
+        ret10: +((c[idx + 10] / px0 - 1) * 100).toFixed(2),
+        ret20: +((c[idx + 20] / px0 - 1) * 100).toFixed(2)
+      });
+    }
+
+    var curCurve = [];
+    var curPx0 = c[t0];
+    for (var co = -19; co <= 20; co++) {
+      if (co <= 0) curCurve.push(curPx0 > 0 ? +((c[t0 + co] / curPx0 - 1) * 100).toFixed(2) : 0);
+      else curCurve.push(null);
+    }
+    var avgCurve = [];
+    for (var ao = 0; ao < 40; ao++) {
+      if (ao < 19) avgCurve.push(null);
+      else if (ao === 19) avgCurve.push(0);
+      else {
+        var sm = 0;
+        for (var k5 = 0; k5 < top5.length; k5++) sm += top5[k5].curve[ao];
+        avgCurve.push(top5.length ? +(sm / top5.length).toFixed(2) : null);
+      }
+    }
+    return { t0Date: d[t0], poolSize: t0 - 65, source: longBars.source || ('历史' + n + '日'), top5: top5, curCurve: curCurve, avgCurve: avgCurve };
+  }
+
+  function renderAnaloguesPanel() {
+    var panel = document.getElementById('analoguePanel');
+    if (!panel || !state.analogueOpen || !state.sym || !state.dailyBars || !state.lastDailyEval) return;
+    var targetDt = state.lastDailyEval.t0Date || state.dailyBars.d[state.dailyBars.d.length - 1];
+    var metaEl = document.getElementById('anaMeta');
+    var kpiEl = document.getElementById('anaKpis');
+    var tblEl = document.getElementById('anaTableWrap');
+    if (metaEl) metaEl.textContent = '正在扫描历史相似盘面…';
+
+    var myCode = state.sym.code;
+    fetchLongHistoryForAnalogues(state.sym, state.dailyBars).then(function (longBars) {
+      if (!state.sym || state.sym.code !== myCode || !state.analogueOpen) return;
+      var res = findTop5Analogues(longBars, targetDt);
+      if (!res || !res.top5.length) {
+        if (metaEl) metaEl.textContent = '历史样本不足（需至少 95 个交易日）';
+        if (kpiEl) kpiEl.innerHTML = '';
+        if (tblEl) tblEl.innerHTML = '<div style="font-size:12px;color:var(--ink3)">当前标的可用历史长度不足以匹配 5 个独立相似盘面。</div>';
+        return;
+      }
+      var top5 = res.top5, ud = upDownColors();
+      var avg = function (k) { return top5.reduce(function (a, b) { return a + b[k]; }, 0) / top5.length; };
+      var win = function (k) { return top5.filter(function (x) { return x[k] > 0; }).length / top5.length * 100; };
+      var a5 = avg('ret5'), a10 = avg('ret10'), a20 = avg('ret20');
+      var w5 = win('ret5'), w10 = win('ret10'), w20 = win('ret20');
+      var aSim = avg('simPct');
+      if (metaEl) metaEl.textContent = '样本池：' + res.source + '（有效候选 ' + res.poolSize + ' 日 · 严格 PIT 截止 ' + res.t0Date + ' 前 25 日）';
+      if (kpiEl) {
+        kpiEl.innerHTML =
+          '<div class="ana-kpi"><div class="k">Top-5 平均相似度</div><div class="v" style="color:var(--blue)">' + aSim.toFixed(1) + '%</div></div>' +
+          '<div class="ana-kpi"><div class="k">后续 T+5 胜率 / 均值</div><div class="v" style="color:' + (a5 >= 0 ? ud.up : ud.dn) + '">' + w5.toFixed(0) + '% · ' + fmtSgn(a5, 2, '%') + '</div></div>' +
+          '<div class="ana-kpi"><div class="k">后续 T+10 胜率 / 均值</div><div class="v" style="color:' + (a10 >= 0 ? ud.up : ud.dn) + '">' + w10.toFixed(0) + '% · ' + fmtSgn(a10, 2, '%') + '</div></div>' +
+          '<div class="ana-kpi"><div class="k">后续 T+20 胜率 / 均值</div><div class="v" style="color:' + (a20 >= 0 ? ud.up : ud.dn) + '">' + w20.toFixed(0) + '% · ' + fmtSgn(a20, 2, '%') + '</div></div>';
+      }
+
+      var palette = ['#f59e0b', '#10b981', '#a855f7', '#ec4899', '#06b6d4'];
+      var xLbls = [];
+      for (var xi = -19; xi <= 20; xi++) xLbls.push(xi === 0 ? 'T0' : (xi > 0 ? ('T+' + xi) : ('T' + xi)));
+      var dark = isDark();
+      var ink = dark ? '#d8dee9' : '#3d4750';
+      var split = dark ? 'rgba(255,255,255,.08)' : 'rgba(16,20,24,.07)';
+
+      var series = top5.map(function (it, idx) {
+        return {
+          name: '#' + (idx + 1) + ' ' + it.date + ' (' + it.simPct + '%)',
+          type: 'line',
+          data: it.curve,
+          showSymbol: false,
+          smooth: 0.15,
+          lineStyle: { width: 1.6, color: palette[idx % palette.length], opacity: 0.72 },
+          itemStyle: { color: palette[idx % palette.length] }
+        };
+      });
+      series.push({
+        name: '5盘面后续均值 (T0→T+20)',
+        type: 'line',
+        data: res.avgCurve,
+        showSymbol: false,
+        smooth: 0.15,
+        lineStyle: { width: 2.8, type: 'dashed', color: dark ? '#f8fafc' : '#0f172a' },
+        itemStyle: { color: dark ? '#f8fafc' : '#0f172a' },
+        z: 8
+      });
+      series.push({
+        name: '当前盘面 (' + res.t0Date + ')',
+        type: 'line',
+        data: res.curCurve,
+        showSymbol: false,
+        smooth: 0.12,
+        lineStyle: { width: 3.2, color: '#2563eb' },
+        itemStyle: { color: '#2563eb' },
+        markLine: {
+          silent: true, symbol: 'none',
+          lineStyle: { type: 'dashed', color: '#2563eb', width: 1.4 },
+          label: { formatter: 'T0 截点', color: '#2563eb', fontSize: 10.5, fontWeight: 700 },
+          data: [{ xAxis: 19 }, { yAxis: 0, lineStyle: { type: 'dotted', color: dark ? 'rgba(255,255,255,.25)' : 'rgba(15,23,42,.25)' }, label: { show: false } }]
+        },
+        z: 10
+      });
+
+      var ch = getChart('chartAnalogues');
+      if (ch) {
+        ch.setOption({
+          animation: false,
+          tooltip: {
+            trigger: 'axis',
+            backgroundColor: dark ? 'rgba(15,23,42,.95)' : 'rgba(255,255,255,.96)',
+            borderColor: dark ? '#334155' : '#cbd5e1',
+            textStyle: { color: ink, fontSize: 11.5 },
+            valueFormatter: function (v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : ((v >= 0 ? '+' : '') + Number(v).toFixed(2) + '%'); }
+          },
+          legend: { top: 0, left: 0, textStyle: { color: ink, fontSize: 10.5 }, itemWidth: 14, itemHeight: 8 },
+          grid: { left: 50, right: 18, top: 44, bottom: 26 },
+          xAxis: { type: 'category', data: xLbls, axisLabel: { color: ink, fontSize: 10.5, interval: 4 }, axisLine: { lineStyle: { color: split } } },
+          yAxis: { type: 'value', axisLabel: { color: ink, fontSize: 10.5, formatter: '{value}%' }, splitLine: { lineStyle: { color: split } } },
+          series: series
+        }, true);
+        setTimeout(function () { try { ch.resize(); } catch (e) {} }, 40);
+      }
+
+      if (tblEl) {
+        tblEl.innerHTML =
+          '<table class="ana-tbl"><thead><tr>' +
+          '<th>排名 &amp; 历史截点 T0</th><th>综合相似度</th><th>路径相关 / 指标共振</th><th>后续 T+5</th><th>后续 T+10</th><th>后续 T+20</th>' +
+          '</tr></thead><tbody>' +
+          top5.map(function (it, idx) {
+            var c5 = it.ret5 >= 0 ? ud.up : ud.dn, c10 = it.ret10 >= 0 ? ud.up : ud.dn, c20 = it.ret20 >= 0 ? ud.up : ud.dn;
+            return '<tr>' +
+              '<td><span class="ana-dot" style="background:' + palette[idx % palette.length] + '"></span><b>#' + (idx + 1) + ' · ' + it.date + '</b></td>' +
+              '<td><b style="color:var(--blue)">' + it.simPct + '%</b></td>' +
+              '<td style="color:var(--ink2)">路径 ' + it.pathPct + '% · 指标 ' + it.statePct + '%</td>' +
+              '<td style="color:' + c5 + ';font-weight:700">' + fmtSgn(it.ret5, 2, '%') + '</td>' +
+              '<td style="color:' + c10 + ';font-weight:700">' + fmtSgn(it.ret10, 2, '%') + '</td>' +
+              '<td style="color:' + c20 + ';font-weight:700">' + fmtSgn(it.ret20, 2, '%') + '</td>' +
+            '</tr>';
+          }).join('') +
+          '</tbody></table>';
+      }
+    });
+  }
+
   function updateDailyScrubAndRedraw() {
     var bars = state.dailyBars;
     if (!bars || bars.c.length < 65) {
@@ -1891,6 +2238,8 @@
     if (dE) {
       renderDailyChart();
       renderDailySignalPanel();
+      renderDailyT0Checkup(subBars, dE);
+      if (state.analogueOpen) renderAnaloguesPanel();
     }
     if (matchedSess && (switchedIntra || isHist)) {
       var nI = matchedSess.t.length;
@@ -2655,6 +3004,24 @@
         if (state.dailyBars) { renderDailyChart(); renderDailySignalPanel(); }
       });
     }
+    var btnAna = document.getElementById('btnAnalogues');
+    var btnAnaClose = document.getElementById('btnCloseAnalogues');
+    var anaPanel = document.getElementById('analoguePanel');
+    if (btnAna && anaPanel) {
+      btnAna.onclick = function () {
+        state.analogueOpen = !state.analogueOpen;
+        anaPanel.classList.toggle('open', state.analogueOpen);
+        btnAna.classList.toggle('on', state.analogueOpen);
+        if (state.analogueOpen) renderAnaloguesPanel();
+      };
+    }
+    if (btnAnaClose && anaPanel && btnAna) {
+      btnAnaClose.onclick = function () {
+        state.analogueOpen = false;
+        anaPanel.classList.remove('open');
+        btnAna.classList.remove('on');
+      };
+    }
     var dNow = document.getElementById('btnDailyScrubNow');
     if (dNow) {
       dNow.onclick = function () {
@@ -2707,6 +3074,8 @@
     window.addEventListener('wb-theme-change', onTheme);
     window.addEventListener('desk-updown-change', onColor);
     window.addEventListener('wb-color-change', onColor);
+    window.addEventListener('wb-theme-change', function () { if (state.analogueOpen) renderAnaloguesPanel(); });
+    window.addEventListener('wb-color-change', function () { if (state.analogueOpen) renderAnaloguesPanel(); });
   }
 
   function init() {

@@ -1669,6 +1669,7 @@
     refreshHintDrawer: refreshHintDrawer,
     buildCandleOption: buildCandleOption,
     getModelsV4: getModelsV4,
+    renderSetupTableHtml: renderSetupTableHtml,
     renderCoach: renderCoach
   };
 })();
