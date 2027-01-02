@@ -22,6 +22,8 @@
     liveIntraSess: null,
     analogueOpen: false,
     longDailyCache: {},
+    bbg5yIndex: undefined,
+    bbg5yShards: {},
     intraSess: null,
     intraSessions: null,
     dailyScrubIdx: null,
@@ -1864,21 +1866,85 @@
       return { d: d, o: o, h: h, l: l, c: c, v: v, source: baseB.source || newerB.source };
     }
 
-    var mk = sym.mkt;
-    var pLocal = state.localDailyShards[mk]
-      ? Promise.resolve(state.localDailyShards[mk])
-      : WBFetch.fetchJSON('../data/daily_' + mk + '.json').then(function (x) {
-          state.localDailyShards[mk] = x.stocks || {};
-          return state.localDailyShards[mk];
-        }).catch(function () { return {}; });
-
-    return pLocal.then(function (sh) {
-      var rec = sh[sym.code] || sh[sym.code.replace(/\./g, '-')];
-      if (rec && rec.c && rec.c.length >= 400) {
-        var merged5y = mergeBars({ d: rec.d, o: rec.o, h: rec.h, l: rec.l, c: rec.c, v: rec.v, source: '5年机构历史库 (' + rec.c.length + '日)' }, curDailyBars);
-        state.longDailyCache[cacheKey] = merged5y;
-        return merged5y;
+    function mergeScaledTail(bbgBase, liveTail) {
+      if (!bbgBase || !bbgBase.c || !bbgBase.c.length) return liveTail;
+      if (!liveTail || !liveTail.c || !liveTail.c.length) return bbgBase;
+      var lastBbgD = bbgBase.d[bbgBase.d.length - 1];
+      var lastBbgC = bbgBase.c[bbgBase.c.length - 1];
+      // Compute adjustment scale on latest overlapping trading date
+      var scale = 1.0;
+      for (var oi = liveTail.d.length - 1; oi >= 0; oi--) {
+        if (liveTail.d[oi] === lastBbgD && liveTail.c[oi] > 0 && lastBbgC > 0) {
+          var r = lastBbgC / liveTail.c[oi];
+          if (r > 0.15 && r < 6.0) scale = r;
+          break;
+        }
       }
+      var d = bbgBase.d.slice(), o = bbgBase.o.slice(), h = bbgBase.h.slice(), l = bbgBase.l.slice(), c = bbgBase.c.slice(), v = bbgBase.v.slice();
+      for (var j = 0; j < liveTail.d.length; j++) {
+        if (liveTail.d[j] > lastBbgD && liveTail.c[j] > 0) {
+          d.push(liveTail.d[j]);
+          o.push(liveTail.o[j] * scale);
+          h.push(liveTail.h[j] * scale);
+          l.push(liveTail.l[j] * scale);
+          c.push(liveTail.c[j] * scale);
+          v.push(liveTail.v[j]);
+        }
+      }
+      return { d: d, o: o, h: h, l: l, c: c, v: v, source: bbgBase.source };
+    }
+
+    // Priority 1: Local BBG 5Y Daily OHLCV Shards (all ~1,501 universe stocks, on-demand ~40-stock shard!)
+    var pBbgIdx = (state.bbg5yIndex !== undefined)
+      ? Promise.resolve(state.bbg5yIndex)
+      : WBFetch.fetchJSON('../data/daily_5y_shards/index.json').then(function (x) {
+          state.bbg5yIndex = (x && x.by_code) ? x.by_code : null;
+          return state.bbg5yIndex;
+        }).catch(function () {
+          state.bbg5yIndex = null;
+          return null;
+        });
+
+    var pBbgRec = pBbgIdx.then(function (byCode) {
+      if (!byCode) return null;
+      var shFn = byCode[sym.code] || byCode[sym.code.replace(/\./g, '-')] || byCode[sym.code.replace(/-/g, '.')];
+      if (!shFn) return null;
+      var pSh = state.bbg5yShards[shFn]
+        ? Promise.resolve(state.bbg5yShards[shFn])
+        : WBFetch.fetchJSON('../data/daily_5y_shards/' + shFn).then(function (x) {
+            state.bbg5yShards[shFn] = (x && x.stocks) ? x.stocks : {};
+            return state.bbg5yShards[shFn];
+          }).catch(function () { return {}; });
+      return pSh.then(function (st) {
+        return st[sym.code] || st[sym.code.replace(/\./g, '-')] || st[sym.code.replace(/-/g, '.')] || null;
+      });
+    });
+
+    var mk = sym.mkt;
+    return pBbgRec.then(function (bbgRec) {
+      if (bbgRec && bbgRec.c && bbgRec.c.length >= 120) {
+        var mergedBbg = mergeScaledTail({ d: bbgRec.d, o: bbgRec.o, h: bbgRec.h, l: bbgRec.l, c: bbgRec.c, v: bbgRec.v, source: '本地 BBG 5年分片 (' + bbgRec.c.length + '日)' }, curDailyBars);
+        state.longDailyCache[cacheKey] = mergedBbg;
+        return mergedBbg;
+      }
+      // Priority 2: Local 150-stock 5Y shard
+      var pLocal = state.localDailyShards[mk]
+        ? Promise.resolve(state.localDailyShards[mk])
+        : WBFetch.fetchJSON('../data/daily_' + mk + '.json').then(function (x) {
+            state.localDailyShards[mk] = x.stocks || {};
+            return state.localDailyShards[mk];
+          }).catch(function () { return {}; });
+      return pLocal.then(function (sh) {
+        var rec = sh[sym.code] || sh[sym.code.replace(/\./g, '-')];
+        if (rec && rec.c && rec.c.length >= 400) {
+          var merged5y = mergeScaledTail({ d: rec.d, o: rec.o, h: rec.h, l: rec.l, c: rec.c, v: rec.v, source: '5年龙头历史库 (' + rec.c.length + '日)' }, curDailyBars);
+          state.longDailyCache[cacheKey] = merged5y;
+          return merged5y;
+        }
+        return null;
+      });
+    }).then(function (hit) {
+      if (hit) return hit;
       if (!sym.txCands || !sym.txCands.length) return curDailyBars;
       var tx = sym.txCands[0];
       var url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=' + encodeURIComponent(tx) + ',day,,,1000,qfq';

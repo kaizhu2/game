@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 .DS_Store
 *.log
+data/_ckpt_bbg_5y_daily/
