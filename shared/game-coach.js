@@ -741,7 +741,7 @@
         var ma10S = 0;
         for (var k10 = t0Idx - 9; k10 <= t0Idx; k10++) ma10S += preC[k10];
         var ma10V = ma10S / 10.0;
-        var maB = (c0 > ma10V && ma10V > (m20 || c0) && (m20 || c0) > (m60 || c0)) ? 1.0 : 0.0;
+        var maB = (c0 > ma10V && ma10V > (m20 || c0) && (m20 || c0) > (m60 || c0)) ? 1.0 : ((c0 > (m20 || c0) && ma10V > (m20 || c0) && (m20 || c0) > (m60 || c0)) ? 0.7 : 0.0);
         maBullV47 = maB > 0.5;
         var pSq = 0, pN = 0, nSq = 0, nN = 0, aSq = 0;
         for (var k20 = t0Idx - 19; k20 <= t0Idx; k20++) {

@@ -760,7 +760,7 @@
       var ma10Sum = 0;
       for (var k10 = i - 9; k10 <= i; k10++) ma10Sum += c[k10];
       var ma10V = ma10Sum / 10.0;
-      var maBull = (px > ma10V && ma10V > ma20[i] && ma20[i] > ma60[i]) ? 1.0 : 0.0;
+      var maBull = (px > ma10V && ma10V > ma20[i] && ma20[i] > ma60[i]) ? 1.0 : ((px > ma20[i] && ma10V > ma20[i] && ma20[i] > ma60[i]) ? 0.7 : 0.0);
       var posSq = 0, posN = 0, negSq = 0, negN = 0, allSq = 0;
       for (var k20 = i - 19; k20 <= i; k20++) {
         var r20d = c[k20 - 1] > 0 ? (c[k20] / c[k20 - 1] - 1.0) : 0;
@@ -1268,16 +1268,27 @@
     var sym = state.sym, q = state.quote, dE = state.lastDailyEval, iE = state.lastIntraEval;
     if (!sym) return;
     var ud = upDownColors();
-    var px = (q && q.px) || (iE && iE.px) || (dE && dE.px);
-    var pc = (q && q.pc) || (state.intraSess && state.intraSess.pc) || (state.dailyBars && state.dailyBars.c.length >= 2 ? state.dailyBars.c[state.dailyBars.c.length - 2] : px);
-    var chgPct = (q && isFinite(q.chgPct)) ? q.chgPct : (pc > 0 ? ((px / pc - 1) * 100) : 0);
+    var isDailyHist = !!(dE && dE.isHist && state.dailyBars && isFinite(dE.lim));
+    var px, pc, chgPct, srcTxt;
+    if (isDailyHist) {
+      var limH = dE.lim;
+      px = state.dailyBars.c[limH];
+      pc = (limH > 0 && state.dailyBars.c[limH - 1] > 0) ? state.dailyBars.c[limH - 1] : px;
+      chgPct = pc > 0 ? ((px / pc - 1) * 100) : 0;
+      srcTxt = '⏪ 历史日K回放 · 截点 ' + (dE.t0Date || '') + '（已屏蔽今日实盘与日内分时）';
+    } else {
+      px = (q && q.px) || (iE && iE.px) || (dE && dE.px);
+      pc = (q && q.pc) || (state.intraSess && state.intraSess.pc) || (state.dailyBars && state.dailyBars.c.length >= 2 ? state.dailyBars.c[state.dailyBars.c.length - 2] : px);
+      chgPct = (q && isFinite(q.chgPct)) ? q.chgPct : (pc > 0 ? ((px / pc - 1) * 100) : 0);
+      srcTxt = (q ? '实盘报价 · ' : '') + (state.intraSess ? state.intraSess.source : (state.dailyBars ? state.dailyBars.source : ''));
+    }
 
     document.getElementById('qName').textContent = (q && q.name ? q.name : sym.name) + ' (' + sym.code + ' · ' + sym.mkt + ')';
     document.getElementById('qPx').textContent = px ? px.toFixed(px >= 100 ? 2 : 3) : '—';
     var chgEl = document.getElementById('qChg');
     chgEl.textContent = fmtSgn(chgPct, 2, '%');
     chgEl.style.color = chgPct >= 0 ? ud.up : ud.dn;
-    document.getElementById('qSrc').textContent = (q ? '实盘报价 · ' : '') + (state.intraSess ? state.intraSess.source : (state.dailyBars ? state.dailyBars.source : ''));
+    document.getElementById('qSrc').textContent = srcTxt;
     document.getElementById('btnDes').href = 'https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(sym.code);
 
     var dDir = dE ? dE.tier.dir : 0;
@@ -1287,7 +1298,19 @@
     var adv = document.getElementById('resAdvice');
 
     var bCls = 'neut', tTxt = '⏸ 多周期中性观望', aTxt = '';
-    if (dDir > 0 && iDir > 0) {
+    if (isDailyHist) {
+      var topTag = (dE.hitCombos && dE.hitCombos.length) ? (' · 触发「' + dE.hitCombos[0].name + '」') : '';
+      if (dDir > 0) {
+        bCls = 'bull'; tTxt = '📈 历史日K回放：' + dE.tier.label + '（纯日线 20D 评估）';
+        aTxt = '<b>截点 ' + dE.t0Date + ' 纯日K状态（不含今日日内）</b>：日 K 20D 胜率 <b>' + dE.calProb.toFixed(1) + '%</b>（期望 ' + fmtSgn(dE.calRet, 2, '%') + '）' + topTag + '。波段防守 2×ATR <b>' + dE.stopLong.toFixed(2) + '</b>，3×ATR 目标 <b>' + dE.tgtLong.toFixed(2) + '</b>。';
+      } else if (dDir < 0) {
+        bCls = 'bear'; tTxt = '📉 历史日K回放：' + dE.tier.label + '（纯日线 20D 评估）';
+        aTxt = '<b>截点 ' + dE.t0Date + ' 纯日K状态（不含今日日内）</b>：日 K 20D 胜率仅 <b>' + dE.calProb.toFixed(1) + '%</b>（期望 ' + fmtSgn(dE.calRet, 2, '%') + '）' + topTag + '。历史时点结构偏弱，宜严控仓位或回避追高。';
+      } else {
+        bCls = 'neut'; tTxt = '⏸ 历史日K回放：' + dE.tier.label + '（纯日线 20D 评估）';
+        aTxt = '<b>截点 ' + dE.t0Date + ' 纯日K状态（不含今日日内）</b>：日 K 20D 胜率 <b>' + dE.calProb.toFixed(1) + '%</b>（期望 ' + fmtSgn(dE.calRet, 2, '%') + '）' + topTag + '。处于中性分档，等待更明确方向共振或沿 2×ATR（<b>' + dE.stopLong.toFixed(2) + '</b>）持仓观察。';
+      }
+    } else if (dDir > 0 && iDir > 0) {
       bCls = 'bull'; tTxt = '🔥 黄金买点共振（日K 20D 多 × 日内高胜率回踩）';
       aTxt = '<b>顺大势 + 好买点</b>：日 K 20D 胜率 <b>' + dE.calProb.toFixed(1) + '%</b>，日内模型给出高胜率回踩/承接信号（至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>）。策略建议：围绕 VWAP（' + iE.vw.toFixed(2) + '）分批顺势介入，日内防守 <b>' + iE.stopLong.toFixed(2) + '</b>，波段防守 2×ATR <b>' + dE.stopLong.toFixed(2) + '</b>。';
     } else if (dDir < 0 && iDir < 0) {
@@ -1299,6 +1322,18 @@
     } else if (dDir < 0 && iDir > 0) {
       bCls = 'div'; tTxt = '⚖️ 日弱但日内超卖修复（仅轻仓短线反抽）';
       aTxt = '日内具备超卖均值回归弹性（至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>），但日 K 20D 中期结构仍弱（<b>' + dE.calProb.toFixed(1) + '%</b>）。定性为<b>短线 T+0/日内反抽博弈</b>，不宜重仓恋战过夜，触及日线阻力或 VWAP 上沿即止盈。';
+    } else if (dDir > 0 && iDir === 0) {
+      bCls = 'bull'; tTxt = '📈 日K中期偏多 · 日内中性整固（顺势低吸）';
+      aTxt = '<b>日线趋势占优</b>：日 K 20D 胜率 <b>' + dE.calProb.toFixed(1) + '%</b>（' + dE.tier.label + '），日内分时处于中性区间（<b>' + (iE ? iE.calProbC.toFixed(1) + '%' : '—') + '</b>）。策略建议：以日线趋势为主导，可在 VWAP（' + (iE ? iE.vw.toFixed(2) : dE.px.toFixed(2)) + '）附近分批顺势布局，波段防守 2×ATR <b>' + dE.stopLong.toFixed(2) + '</b>。';
+    } else if (dDir < 0 && iDir === 0) {
+      bCls = 'bear'; tTxt = '📉 日K中期偏弱 · 日内中性（谨慎防守）';
+      aTxt = '日 K 20D 结构偏弱（<b>' + dE.calProb.toFixed(1) + '%</b>，' + dE.tier.label + '），日内分时中性（<b>' + (iE ? iE.calProbC.toFixed(1) + '%' : '—') + '</b>）。建议以防守为主，不主动开多，反弹遇阻优先减仓。';
+    } else if (dDir === 0 && iDir > 0) {
+      bCls = 'div'; tTxt = '⚡ 日K中性 · 日内短线偏多（轻仓快进快出）';
+      aTxt = '日 K 20D 处于中性区间（<b>' + (dE ? dE.calProb.toFixed(1) + '%' : '—') + '</b>），但日内微观资金占优（至收盘胜率 <b>' + iE.calProbC.toFixed(1) + '%</b>）。适合轻仓日内 T+0 博弈，不建议放大波段仓位。';
+    } else if (dDir === 0 && iDir < 0) {
+      bCls = 'div'; tTxt = '⚠️ 日K中性 · 日内偏弱承压（暂缓介入）';
+      aTxt = '日 K 20D 中性（<b>' + (dE ? dE.calProb.toFixed(1) + '%' : '—') + '</b>），但日内处于派发或弱势压制（至收盘胜率仅 <b>' + iE.calProbC.toFixed(1) + '%</b>）。建议暂缓介入，待盘中企稳重回 VWAP 上方再评估。';
     } else {
       bCls = 'neut'; tTxt = '⏸ 多周期中性震荡（无显著统计优势）';
       aTxt = '日 K 20D（<b>' + (dE ? dE.calProb.toFixed(1) + '%' : '—') + '</b>）与日内分时（<b>' + (iE ? iE.calProbC.toFixed(1) + '%' : '—') + '</b>）均处于中性区间。严格 OOS 纪律建议：<b>空仓观望或维持原仓</b>，等待有效突破 ORB-30m / 昨高昨低或日线出现超卖共振/主升突破再出手。';
