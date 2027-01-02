@@ -14,6 +14,7 @@
     intraProfiles: {},
     localDailyShards: {},
     localIntraShards: {},
+    mktIntraCache: {},
     watchlist: loadWatchlist(),
     sym: null,
     quote: null,
@@ -809,6 +810,83 @@
     };
   }
 
+  // Strictly PIT D-1 daily context for Intraday Fusion Model (never leaks today's live fused bar!)
+  function getStrictD1DailyCtx(dailyBars, sessDate) {
+    if (!dailyBars || !dailyBars.d || dailyBars.d.length < 66) return null;
+    var n = dailyBars.d.length;
+    var d1Idx = n - 1;
+    if (sessDate) {
+      while (d1Idx >= 0 && dailyBars.d[d1Idx] >= sessDate) d1Idx--;
+    }
+    if (d1Idx < 65) return null;
+    var sub = (d1Idx < n - 1) ? sliceDailyBars(dailyBars, d1Idx) : dailyBars;
+    var ev = evaluateDaily20D(sub, null);
+    return ev ? ev.ctxForIntraday : null;
+  }
+
+  // Strictly PIT market-benchmark 5m VWAP premium & 30m momentum at bar <= lim (Train-Serve parity for rel_mkt_vwap/pm_x_relvw/rel_mkt_30m)
+  function computeMktIntradayBench(mkt, sess, lim) {
+    var curT = (sess && sess.t && sess.t[lim]) ? sess.t[lim] : '';
+    var sessD = (sess && sess.d) ? sess.d : '';
+    function evalSessAt(ms) {
+      if (!ms || !ms.c || ms.c.length < 10) return null;
+      var k = Math.min(lim, ms.c.length - 1);
+      if (curT && ms.t) {
+        var matched = -1;
+        for (var j = 0; j < ms.t.length; j++) { if (ms.t[j] <= curT) matched = j; else break; }
+        if (matched >= 6) k = matched;
+      }
+      var cv = 0, pv = 0;
+      for (var i = 0; i <= k; i++) {
+        var tp = (ms.h[i] + ms.l[i] + ms.c[i]) / 3;
+        var vi = Math.max(0, ms.v[i] || 0);
+        cv += vi; pv += tp * vi;
+      }
+      var vw = cv > 0 ? (pv / cv) : ms.c[k];
+      var vwPrem = vw > 0 ? ((ms.c[k] / vw - 1) * 100) : 0;
+      var k30 = Math.max(0, k - 6);
+      var m30 = ms.c[k30] > 0 ? ((ms.c[k] / ms.c[k30] - 1) * 100) : 0;
+      return { vwPrem: vwPrem, m30: m30 };
+    }
+    // 1. Live benchmark index 5m session matching sessD
+    var liveBench = state.mktIntraCache && state.mktIntraCache[mkt];
+    if (liveBench && (!sessD || liveBench.d === sessD)) {
+      var res = evalSessAt(liveBench);
+      if (res) return res;
+    }
+    // 2. Same-date cross-sectional median from localIntraShards[mkt] (strictly <= lim)
+    var shard = state.localIntraShards && state.localIntraShards[mkt];
+    if (shard && sessD) {
+      var vps = [], m30s = [];
+      Object.keys(shard).forEach(function (cd) {
+        if (state.sym && cd === state.sym.code) return;
+        var arr = shard[cd];
+        if (!Array.isArray(arr)) return;
+        var hit = arr.find(function (s2) { return s2 && s2.d === sessD; });
+        var r2 = hit ? evalSessAt(hit) : null;
+        if (r2 && isFinite(r2.vwPrem) && isFinite(r2.m30)) { vps.push(r2.vwPrem); m30s.push(r2.m30); }
+      });
+      if (vps.length >= 3) {
+        vps.sort(function (a, b) { return a - b; });
+        m30s.sort(function (a, b) { return a - b; });
+        var mid = Math.floor(vps.length / 2);
+        return { vwPrem: vps[mid], m30: m30s[mid] };
+      }
+    }
+    return null;
+  }
+
+  function ensureLiveMktBench(mkt) {
+    if (state.mktIntraCache[mkt]) return Promise.resolve(state.mktIntraCache[mkt]);
+    var benchSym = mkt === 'HK' ? { mkt: 'HK', code: 'HSI', tencent: 'hkHSI' }
+      : (mkt === 'A' ? { mkt: 'A', code: '000300.SH', tencent: 'sh000300' } : { mkt: 'US', code: 'SPY', tencent: 'usSPY' });
+    if (typeof fetchTencentIntraday !== 'function') return Promise.resolve(null);
+    return fetchTencentIntraday(benchSym).then(function (s) {
+      if (s && s.c && s.c.length >= 10) state.mktIntraCache[mkt] = s;
+      return state.mktIntraCache[mkt] || null;
+    }).catch(function () { return null; });
+  }
+
   // Evaluate Final Intraday + Daily-Context Fusion Model strictly at bar t0
   function evaluateIntradayFusion(sess, t0, dailyCtx) {
     var mod = state.models && state.models.intraday;
@@ -947,9 +1025,13 @@
 
     // v4.3 Tri-Market Specialist Additions: HK 4-Regime Relative/VWAP + A-share T+1 (prev_clv & vol_accel_30m)
     var vwAboveLive = vwAbove;
-    var relMktVw = isFinite(mod.mu[23]) ? mod.mu[23] : 0;
-    var pmRelVw = isFinite(mod.mu[25]) ? mod.mu[25] : 0;
-    var relMkt30 = isFinite(mod.mu[26]) ? mod.mu[26] : 0;
+    var mkCode = (state.sym && state.sym.mkt) || 'US';
+    var mktBench = computeMktIntradayBench(mkCode, sess, lim);
+    var stockVwPrem = vw > 0 ? ((px / vw - 1) * 100) : 0;
+    var relMktVw = mktBench ? clamp(stockVwPrem - mktBench.vwPrem, -6, 6) : (isFinite(mod.mu[23]) ? mod.mu[23] : 0);
+    var isPm = lim >= Math.floor(n * 0.5) ? 1.0 : 0.0;
+    var pmRelVw = mktBench ? (isPm * relMktVw) : (isFinite(mod.mu[25]) ? mod.mu[25] : 0);
+    var relMkt30 = mktBench ? clamp(mom30 - mktBench.m30, -5, 5) : (isFinite(mod.mu[26]) ? mod.mu[26] : 0);
     var prevClv = (ctx && isFinite(ctx.prevClv)) ? ctx.prevClv : (isFinite(mod.mu[27]) ? mod.mu[27] : 0);
     var v30Sum = 0;
     for (var kv30 = Math.max(0, lim - 5); kv30 <= lim; kv30++) v30Sum += Math.max(0, v[kv30] || 0);
@@ -1626,7 +1708,7 @@
     rng.value = lim;
     document.getElementById('scrubLabel').textContent = (lim === n - 1) ? ('最新 ' + sess.t[lim]) : ('回放 ' + sess.t[lim] + ' / ' + sess.t[n - 1]);
 
-    var dCtx = state.lastDailyEval ? state.lastDailyEval.ctxForIntraday : null;
+    var dCtx = getStrictD1DailyCtx(state.dailyBars, sess.d) || (state.lastDailyEval ? state.lastDailyEval.ctxForIntraday : null);
     state.lastIntraEval = evaluateIntradayFusion(sess, lim, dCtx);
     // Re-score Daily 20D with live intraday close-strength fusion when viewing latest bar!
     if (state.dailyBars && lim === n - 1 && (state.dailyScrubIdx === null || state.dailyScrubIdx === state.dailyBars.c.length - 1)) {
@@ -1714,6 +1796,7 @@
         if (dBars) {
           updateDailyScrubAndRedraw();
           renderEarningsSection();
+      ensureLiveMktBench(sym.mkt).then(function (b) { if (b && state.intraSess) updateScrubAndRedraw(); });
         } else {
           state.lastDailyEval = null;
           document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
