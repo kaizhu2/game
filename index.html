@@ -100,8 +100,8 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
   <div class="hd">
     <a class="logo" href="./index.html"><i></i>WORKBUDDY GAME <span>投研交易训练场</span></a>
     <nav id="groupNav">
-      <a class="on" href="#" data-group="all">全部 <span class="gc">9</span></a>
-      <a href="#" data-group="trend"><i class="gd-dot" style="background:var(--grp-trend)"></i>择时与趋势 <span class="gc">3</span></a>
+      <a class="on" href="#" data-group="all">全部 <span class="gc">8</span></a>
+      <a href="#" data-group="trend"><i class="gd-dot" style="background:var(--grp-trend)"></i>择时与趋势 <span class="gc">2</span></a>
       <a href="#" data-group="fund"><i class="gd-dot" style="background:var(--grp-fund)"></i>基本面与事件 <span class="gc">4</span></a>
       <a href="#" data-group="psych"><i class="gd-dot" style="background:var(--grp-psych)"></i>心理与风格 <span class="gc">2</span></a>
     </nav>
@@ -189,7 +189,7 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
     </a>
 
     <a class="card" href="./unlock-arena/" data-id="unlock-arena" data-group="fund">
-      <div class="cnum"><span class="no">09</span><span class="sep">/</span><span class="lbl">UNLOCK ARENA</span></div>
+      <div class="cnum"><span class="no">08</span><span class="sep">/</span><span class="lbl">UNLOCK ARENA</span></div>
       <div class="ct">港股解禁抄底盲测场</div>
       <div class="ce">HK &ge;10% Lockup Blind-Test Arena</div>
       <div class="cd">隐藏代码与日期，基于真实 <b>67 宗港股 &ge;10% 解禁</b>线索决策 <b>25%/15%/8%/0% 仓位</b>，揭晓 30D 走势并与 <b>v5.0 十因子 AI 教练</b> PK 净值。</div>
@@ -214,7 +214,7 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
       '<div class="hero-left">' +
         '<div class="hero-tier"><span style="color:' + tier.color + '">' + tier.icon + ' ' + tier.name + '</span><span>ELO ' + acc.elo + '</span><span style="font-size:12px;color:var(--ink3);font-weight:600">(' + acc.nickname + ')</span></div>' +
         '<div class="acc-bar-wrap" style="max-width:420px"><div class="acc-bar-fill" style="width:' + pct + '%"></div></div>' +
-        '<div class="hero-sub">' + (next ? ('距离下一段位 <b>' + next.name + ' (' + next.min + ')</b> 还差 ' + (next.min - acc.elo) + ' 分 · ') : '已达最高传奇段位 · ') + '所有 9 款训练与实战模块均采用真实机构行情数据（日 K + 5m 分时 + 实盘直连），每局附带买方教练复盘与样本外实证教学。</div>' +
+        '<div class="hero-sub">' + (next ? ('距离下一段位 <b>' + next.name + ' (' + next.min + ')</b> 还差 ' + (next.min - acc.elo) + ' 分 · ') : '已达最高传奇段位 · ') + (isRadarOpen() ? '所有 9 款训练与实战模块均采用真实机构行情数据（日 K + 5m 分时 + 实盘直连），每局附带买方教练复盘与样本外实证教学。' : '所有 8 款训练模块均采用真实机构行情数据（日 K + 5m 分时），每局附带买方教练复盘与样本外实证教学。') + '</div>' +
       '</div>' +
       '<div class="hero-metrics">' +
         '<div class="hm"><div class="v">' + acc.rounds + '</div><div class="l">累计场次</div></div>' +
@@ -248,6 +248,8 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
     var gcTrend = document.querySelector('#groupNav a[data-group="trend"] .gc');
     if (gcAll) gcAll.textContent = open ? '9' : '8';
     if (gcTrend) gcTrend.textContent = open ? '3' : '2';
+    var uaNo = document.querySelector('.card[data-id="unlock-arena"] .cnum .no, .card[data-id="unlock-arena"] .cnum span:first-child');
+    if (uaNo) uaNo.textContent = open ? '09' : '08';
     document.querySelectorAll('#cardGrid .card').forEach(function (c) {
       var isRadar = c.getAttribute('data-id') === 'radar';
       if (isRadar && !open) { c.style.display = 'none'; return; }
@@ -280,6 +282,7 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
         var nextOpen = !isRadarOpen();
         try { localStorage.setItem('wb_radar_unlocked', nextOpen ? '1' : '0'); } catch (err) {}
         applyRadarVisibility();
+        renderHero();
         showSecretToast(nextOpen ? '🔓 实战看图决策台已解锁' : '🔒 实战看图决策台已隐藏');
       }
     });
