@@ -248,22 +248,6 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
       c.style.display = (g === 'all' || c.getAttribute('data-group') === g) ? '' : 'none';
     });
   });
-        renderHero();
-        showSecretToast(nextOpen ? '🔓 实战看图决策台已解锁' : '🔒 实战看图决策台已隐藏');
-      }
-    });
-  }
-
-  var nav = document.getElementById('groupNav');
-  nav.addEventListener('click', function (e) {
-    var a = e.target.closest('a[data-group]');
-    if (!a) return;
-    e.preventDefault();
-    activeGroup = a.getAttribute('data-group');
-    nav.querySelectorAll('a[data-group]').forEach(function (x) { x.classList.toggle('on', x === a); });
-    applyRadarVisibility();
-  });
-  applyRadarVisibility();
 
   window.addEventListener('wbgame-account-change', renderHero);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderHero);

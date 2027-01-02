@@ -55,6 +55,18 @@ def main():
                 if m.start() > idx_dark:
                     failures.append("Gate2(%s): game-core.css appears AFTER theme-dark.css" % rel)
 
+    # Gate 2b: Inline <script> syntax check across ALL HTML pages
+    for hp in html_files:
+        rel_h = os.path.relpath(hp, REPO_ROOT)
+        ht = read_text(hp)
+        for bi, m in enumerate(re.finditer(r"<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)</script>", ht, re.I)):
+            code = m.group(1).strip()
+            if not code:
+                continue
+            r = subprocess.run(["node", "-e", "new Function(process.argv[1])", code], capture_output=True, text=True)
+            if r.returncode != 0:
+                failures.append("Gate2b(%s inline#%d): %s" % (rel_h, bi, (r.stderr or r.stdout).strip().splitlines()[0]))
+
     # Gate 3: ECharts pages must load shared/unified-echarts.js
     for p in html_files:
         rel = os.path.relpath(p, REPO_ROOT)
