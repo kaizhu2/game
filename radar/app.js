@@ -753,6 +753,83 @@
         cRet: cRet
       });
     }
+    // v4.6 Main-Wave Right-Side Breakout Overlay (IS-fit 3-factor strictly PIT: bull_hi_break + bull_vol_thrust + asym_vol)
+    var mwInfo = null;
+    if (mod.mainwave_overlay && mod.mainwave_overlay.w && i >= 20) {
+      var mw = mod.mainwave_overlay;
+      var ma10Sum = 0;
+      for (var k10 = i - 9; k10 <= i; k10++) ma10Sum += c[k10];
+      var ma10V = ma10Sum / 10.0;
+      var maBull = (px > ma10V && ma10V > ma20[i] && ma20[i] > ma60[i]) ? 1.0 : 0.0;
+      var posSq = 0, posN = 0, negSq = 0, negN = 0, allSq = 0;
+      for (var k20 = i - 19; k20 <= i; k20++) {
+        var r20d = c[k20 - 1] > 0 ? (c[k20] / c[k20 - 1] - 1.0) : 0;
+        allSq += r20d * r20d;
+        if (r20d > 0) { posSq += r20d * r20d; posN++; }
+        else if (r20d < 0) { negSq += r20d * r20d; negN++; }
+      }
+      var rv20M = Math.sqrt(allSq / 20.0) * 100.0;
+      var upRv = posN >= 2 ? Math.sqrt(posSq / posN) * 100.0 : rv20M * 0.7;
+      var dnRv = negN >= 2 ? Math.sqrt(negSq / negN) * 100.0 : rv20M * 0.7;
+      var asymVol = (upRv - dnRv) / (rv20M + 0.5);
+      var bullHiBreak = maBull * Math.max(0.0, hi250Prox - 0.80);
+      var bullVolThrust = maBull * clamp(volR, -1.0, 2.0);
+      var mwVec = [bullHiBreak, bullVolThrust, asymVol];
+      var mwSc = 0;
+      for (var km = 0; km < 3; km++) {
+        var zm = clamp((mwVec[km] - mw.mu[km]) / Math.max(1e-6, mw.sd[km]), -3.5, 3.5);
+        mwSc += mw.w[km] * zm;
+      }
+      var mwZ = (mwSc - mw.sc_mu) / Math.max(1e-6, mw.sc_sd);
+      var mwDelta = (mw.alpha || 0.35) * mwZ * (mw.v45_sd || 0.154);
+      zLog += mwDelta;
+      expRet += mwDelta * 12.0;
+      var ret20Cur = c[i - 20] > 0 ? ((px / c[i - 20] - 1.0) * 100.0) : 0;
+      mwInfo = { maBull: maBull > 0.5, hiProx: hi250Prox, ret20: ret20Cur, asymVol: asymVol, delta: mwDelta };
+      contribs.push({
+        k: 'mainwave_v46',
+        name: 'v4.7 主升浪突破叠加',
+        desc: '多头排列×52W新高 + 多头放量推进 + 上下行波动非对称',
+        isIntra: false,
+        raw: (maBull > 0.5 ? ('多头主升 · 52W ' + (hi250Prox * 100).toFixed(0) + '%') : ('非多头 · 偏度 ' + fmtSgn(asymVol, 2, ''))),
+        cLog: mwDelta,
+        cRet: mwDelta * 12.0
+      });
+    }
+    // v4.7 Comprehensive Regime Guards (strictly PIT & IS/OOS sign-verified)
+    var rg = mod.regime_guards || { gap_dn_w: 0.14, gap_dn_thresh: -2.0, slow_bull_w: 0.14, slow_bull_ret60_min: 10.0, slow_bull_atr_max: 2.4 };
+    var gapDnSig = 0.0;
+    if (gapD <= (rg.gap_dn_thresh || -2.0)) {
+      gapDnSig = clv >= 0 ? clv : (clv * (1.0 + Math.max(0.0, volR)));
+      var gapDelta = (rg.gap_dn_w || 0.14) * gapDnSig;
+      zLog += gapDelta;
+      expRet += gapDelta * 12.0;
+      contribs.push({
+        k: 'gap_dn_guard_v47',
+        name: 'v4.7 跳空低开承接/飞刀甄别',
+        desc: '低开拉回收阳视为错杀承接，低开放量光脚收阴视为破位飞刀',
+        isIntra: false,
+        raw: (clv >= 0 ? ('低开 ' + gapD.toFixed(1) + '% · 承接CLV ' + fmtSgn(clv, 2, '')) : ('低开 ' + gapD.toFixed(1) + '% · 破位CLV ' + fmtSgn(clv, 2, ''))),
+        cLog: gapDelta,
+        cRet: gapDelta * 12.0
+      });
+    }
+    var isSlowBull = (ret60 > (rg.slow_bull_ret60_min || 10.0) && atrPct < (rg.slow_bull_atr_max || 2.4));
+    if (isSlowBull) {
+      var sbSig = -clamp((bias20 - 2.0) / 5.0, -1.5, 2.0);
+      var sbDelta = (rg.slow_bull_w || 0.14) * sbSig;
+      zLog += sbDelta;
+      expRet += sbDelta * 12.0;
+      contribs.push({
+        k: 'slow_bull_pb_v47',
+        name: 'v4.7 慢牛贴线回踩修正',
+        desc: '低波缓涨体制内奖励贴近MA20均线、抑制短期乖离追高',
+        isIntra: false,
+        raw: ('慢牛 · MA20乖离 ' + fmtSgn(bias20, 1, '%')),
+        cLog: sbDelta,
+        cRet: sbDelta * 12.0
+      });
+    }
     contribs.sort(function (a, b) { return Math.abs(b.cLog) - Math.abs(a.cLog); });
 
     var rawProb = sigmoid(zLog);
@@ -761,23 +838,51 @@
     var calProb = tier.bin ? (0.45 * rawProb * 100 + 0.55 * tier.bin.win) : (rawProb * 100);
     var calRet = tier.bin ? (0.45 * expRet + 0.55 * tier.bin.avg) : expRet;
 
-    // Triggered v4.5 Verified High-Winrate Sniper Setups (IS + 2026 OOS)
+    // Triggered v4.7 Verified High-Winrate Sniper Setups (Strict IS + Frozen OOS)
     var hitCombos = [];
-    if (mkKey === 'US' && tier.q >= 5 && amtCv20 < 0.30 && maxRet20 < 4.5) {
-      hitCombos.push({ bull: true, sniper: true, name: '🎯 狙击做多：美股低波稳筹 Top10%', rule: 'US Q5 + AmtCV<0.30 + MAX<4.5%', win_oos: 61.5, avg_oos: 2.96, n_oos: 641 });
+    if (tier.q >= 5 && isSlowBull && bias20 < 3.0) {
+      hitCombos.push({ bull: true, sniper: true, name: '🎯 v4.7 狙击做多：低波慢牛贴线回踩', rule: 'Q5 + 60D>10% + ATR<2.4% + MA20乖离<3%', win_oos: 72.7, avg_oos: 2.40, n_oos: 55 });
     }
-    if (mkKey === 'HK' && tier.q <= 1 && gkVol20 > 3.5 && hasIntraFlow && iVwAbove < 0.42) {
-      hitCombos.push({ bull: false, sniper: true, name: '🚨 高危避坑：港股高波派发末10%', rule: 'HK Q1 + GK20>3.5% + 站稳VWAP<42%', win_oos: 68.6, avg_oos: -7.17, n_oos: 1872, isShortWin: true });
+    if (tier.q >= 5 && rsiV < 35 && clv > 0.25) {
+      hitCombos.push({ bull: true, sniper: true, name: '🎯 v4.7 狙击做多：超卖恐慌黄金坑', rule: 'Q5 + RSI<35 + 强收CLV>0.25', win_oos: 52.5, avg_oos: 1.10, n_oos: 139 });
     }
-    if (mkKey === 'HK' && tier.q <= 1 && hasIntraFlow && iRv20 > 2.2) {
-      hitCombos.push({ bull: false, sniper: true, name: '🚨 高危避坑：港股极高1h波动末5%', rule: 'HK Q1 + 1h波动>2.2%', win_oos: 66.4, avg_oos: -6.29, n_oos: 2010, isShortWin: true });
+    if (tier.q >= 5 && mwInfo && mwInfo.maBull && mwInfo.hiProx >= 0.88 && mwInfo.asymVol > 0) {
+      hitCombos.push({ bull: true, sniper: true, name: '🚀 v4.7 狙击做多：主升浪右侧突破', rule: 'Q5 + 多头排列 + 52W>=88% + 上行波动占优', win_oos: 49.7, avg_oos: 1.26, n_oos: 435 });
     }
-    if (mkKey === 'A' && tier.q <= 1 && maxRet20 > 8.5 && amtCv20 > 0.65) {
-      hitCombos.push({ bull: false, sniper: true, name: '🚨 高危避坑：A股暴涨脉冲末10%', rule: 'A Q1 + MAX>8.5% + AmtCV>0.65', win_oos: 66.7, avg_oos: -0.99, n_oos: 54, isShortWin: true });
+    if (tier.q >= 4 && gapD <= -2.0 && clv > 0.20) {
+      hitCombos.push({ bull: true, sniper: true, name: '🛡️ v4.7 狙击做多：跳空低开强承接', rule: 'Q4/Q5 + 低开<=-2% + 日内拉回CLV>0.20', win_oos: 50.8, avg_oos: 0.33, n_oos: 185 });
+    }
+    if (mkKey === 'A' && tier.q <= 1 && maxRet20 > 6.5) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 v4.7 高危避坑：A股暴涨脉冲回撤', rule: 'A Q1 + 20D最大单日>6.5%', win_oos: 64.1, avg_oos: -3.06, n_oos: 234, isShortWin: true });
+    }
+    if (tier.q <= 1 && maxRet20 > 7.0 && amtCv20 > 0.55) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 v4.7 高危避坑：放量暴涨透支', rule: 'Q1 + MAX>7.0% + AmtCV>0.55', win_oos: 62.4, avg_oos: -1.83, n_oos: 109, isShortWin: true });
+    }
+    if (tier.q <= 1 && maAlign < 0 && atrPct > 3.5 && ret5 > 2.0) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 v4.7 高危避坑：弱势高波反抽陷阱', rule: 'Q1 + 空头排列 + ATR>3.5% + 5D>2%', win_oos: 61.5, avg_oos: -3.40, n_oos: 26, isShortWin: true });
+    }
+    if (tier.q <= 2 && gapD <= -2.0 && clv < -0.20) {
+      hitCombos.push({ bull: false, sniper: true, name: '🚨 v4.7 高危避坑：跳空低开破位飞刀', rule: 'Q1/Q2 + 低开<=-2% + 弱收CLV<-0.20', win_oos: 58.8, avg_oos: -0.52, n_oos: 97, isShortWin: true });
     }
     var comboMap = {};
     (mod.combos || []).forEach(function (x) { comboMap[x.k] = x; });
     if (tripleBull > 0 && mfi14 > 60 && comboMap.d_triple_mfi) hitCombos.push(Object.assign({ bull: true }, comboMap.d_triple_mfi));
+    if (mwInfo && mwInfo.maBull && mwInfo.hiProx >= 0.88 && mwInfo.ret20 >= 6.0) {
+      hitCombos.push({ bull: true, name: '🚀 v4.7 主升浪右侧突破体制', win_oos: 71.1, avg_oos: 2.5, desc: '多头排列+贴近52W新高，沿MA10/2×ATR持仓防误杀' });
+    }
+    if (gapD <= -2.0 && clv < -0.25) {
+      hitCombos.push({ bull: false, name: '🚨 v4.7 跳空低开破位（防接飞刀）', desc: '大幅低开且收盘弱于日内低位，警惕基本面证伪持续阴跌' });
+    } else if (gapD <= -2.0 && clv > 0.30) {
+      hitCombos.push({ bull: true, name: '🛡️ v4.7 跳空低开强承接（错杀修复）', desc: '大幅低开后日内买盘强势拉回，情绪错杀修复概率更高' });
+    }
+    if (hi250Prox >= 0.90 && volR > 0.25 && clv < -0.10) {
+      hitCombos.push({ bull: false, name: '⚠️ v4.7 高位放量上影分歧', desc: '近52W高点放量冲高回落，可能为空中加油或派发见顶，建议收紧止损' });
+    }
+    if (bollBw < 12.0 && Math.abs(ret20) < 4.0) {
+      hitCombos.push({ bull: false, name: '⚪ v4.7 窄幅横盘·低信噪比观望', desc: '布林带宽极窄且20D无趋势，纯量价超额空间有限，建议等待放量变盘' });
+    } else if (px > m20 && m20 < m60 && ret5 >= 3.0) {
+      hitCombos.push({ bull: false, name: '🟡 v4.7 底部切换灰区·慎追高', desc: '站上MA20但MA20仍在MA60下方，真反转与下跌中继易混淆，等均线粘合确认' });
+    }
     if (donch20 > 0.90 && obvS > 0.12 && volR > 0.10 && comboMap.d_donch_obv) hitCombos.push(Object.assign({ bull: true }, comboMap.d_donch_obv));
     if (vcpBreak > 0.5 && comboMap.d_vcp_break) hitCombos.push(Object.assign({ bull: true }, comboMap.d_vcp_break));
     if (ret60 > 15 && atrPct < 2.5 && comboMap.d_qual_mom) hitCombos.push(Object.assign({ bull: true }, comboMap.d_qual_mom));
@@ -1369,7 +1474,7 @@
             '<span style="font-weight:800">' + lblW + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
           '</div>';
         }).join('')
-      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.5 三地分市场 Top-20 精简因子（日K + 1h日内流 + 成交额结构）OOS 校准概率为准。</div>';
+      : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.7 三地分市场体制补强模型（Top-20 基座 + 主升浪/跳空低开/慢牛三层补强，OOS IC +0.101）校准概率为准。</div>';
 
     var ma20Last = dE.ma20[dE.ma20.length - 1];
     var bUpLast = dE.boll.up[dE.boll.up.length - 1];
@@ -1585,7 +1690,7 @@
     var regimeTxt = Math.abs(iE.erSigned) >= 0.38 ? (iE.erSigned > 0 ? '单边多头趋势日（顺势）' : '单边空头杀跌日（勿抄底）') : '多空拉锯震荡日（看VWAP/ORB边界）';
 
     var sciNote = '<div style="font-size:11px;color:var(--ink3);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.5">' +
-      '🔬 <b>机构科学定位声明（v4.5 精简版）</b>：日K 端采用 1,444 只三地 5 年全复权 Top-20 精简分市场模型（2026 冻结 OOS IC +0.119，港股 +0.181 / A 股 +0.066 / 美股 +0.043，Q5-Q1 +3.71%/20D）；日内端采用 358 只股票 Top-12 精简三地 60/40 专精模型（OOS IC +0.190，A 股 +0.287 / 港股 +0.181 / 美股 +0.118，多空价差 +0.57%），中线看日K定方向、盘中看日内控执行。' +
+      '🔬 <b>机构科学定位声明（日K v4.7 × 日内 v4.5）</b>：日K 端采用 v4.7 三地分市场体制补强模型（叠加主升浪右侧突破、跳空低开承接/飞刀甄别与慢牛贴线回踩，冻结 OOS IC +0.1011，美 +0.069 / 港 +0.108 / A +0.133，Q5-Q1 +2.54%）；日内端采用 358 只股票 Top-12 精简三地 60/40 专精模型（OOS IC +0.190，A 股 +0.287 / 港股 +0.181 / 美股 +0.118，多空价差 +0.57%），中线看日K定方向、盘中看日内控执行。' +
       '</div>';
     el.innerHTML =
       sciNote +
@@ -2467,7 +2572,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=18'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=20'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {

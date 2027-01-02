@@ -4,7 +4,7 @@
   // Auto-load v4.1.1 Joint Model (Daily 28f + Intraday 23f) for all games' T0 diagnosis & coaching
   var MODEL_V4 = null;
   (function loadV4Models() {
-    var urls = ['../data/signal_models.json?v=18', './data/signal_models.json?v=18'];
+    var urls = ['../data/signal_models.json?v=20', './data/signal_models.json?v=20'];
     if (typeof window !== 'undefined' && window.WBFetch && typeof window.WBFetch.fetchJSON === 'function') {
       window.WBFetch.fetchJSON(urls).then(function (d) {
         if (d && d.daily_20d) { MODEL_V4 = d; if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('wbcoach-models-ready')); }
@@ -173,10 +173,16 @@
     }
 ,
     {
-      k: 'v4.5 三地精简日K联合模型 (Top-20 活跃因子 · 轻剪去噪)',
-      what: '基于 1,444 只美/港/A 5 年全复权牛熊周期数据（2026 全年冻结盲测）按市场独立配权：美股 75/25 坚守低波稳健（+Amihud/-20D回撤，IC +0.043）；港股 82/18 叠加 1h 低波 -i_rv_20（IC +0.181）；A 股 70/30 融合 Amihud/20D回撤/120-20D反转/5/20D量比（IC +0.066）。',
-      read: 'v4.5 在 33 维特征池中严格事前剪枝至每市场 Top-20 活跃因子（清零 13 个 <1.5% 尾部噪声并保住 20D 多维分散化红利），美股与港股 OOS IC 和多空价差同步再提升，全站日 K 体检自动按标的所属市场路由对应专精权重。',
+      k: 'v4.7 三地体制补强日K联合模型 (OOS IC +0.101 · 8大高胜率场景)',
+      what: '在 v4.5 三地分市场 Top-20 精简基座上，叠加严格样本内拟合的三大体制补强层：① 主升浪右侧突破叠加（alpha=0.35，多头排列×52W新高+放量推进+波动偏度）；② 跳空低开承接/飞刀甄别（gap<=-2% 按日内CLV区分错杀承接与放量破位）；③ 低波慢牛贴线回踩修正（抑制慢牛乖离追高）。',
+      read: '冻结盲测全池 OOS IC 从 +0.0923 跃升至 +0.1011（美 +0.069 / 港 +0.108 / A +0.133 三地全涨，Q5-Q1 +2.54%），主升浪落入 Q4/Q5 达 71.1%，跳空低开与慢牛 Q5-Q1 双双由负转正；同时对高位放量上影、窄幅横盘与底部切换灰区提供透明风控警示。',
       trap: '切忌用一套全局权重生搬硬套三个市场，也不要用短窗牛熊片段无约束拟合高波因子——跨周期极易符号反转。'
+    },
+    {
+      k: 'v4.7 八大高胜率狙击与高危避坑场景 (IS + OOS 双验证)',
+      what: '在 v4.7 评分分档（Q1–Q5）与行情体制共振时触发的精选场景标签：做多端含「低波慢牛贴线回踩（OOS胜率72.7%/+2.40%）」「超卖恐慌黄金坑（IS 58.1%/OOS 52.5%）」「主升浪右侧突破」「跳空低开强承接」；避坑端含「A股暴涨脉冲回撤（OOS下跌64.1%/-3.06%）」「放量暴涨透支（62.4%）」「弱势高波反抽陷阱（61.5%）」「跳空低开破位飞刀（58.8%）」。',
+      read: '实战中优先在 Q5 叠加做多狙击标签时顺势布局，遇到 Q1 叠加高危避坑标签或「窄幅横盘/底部灰区/高位上影分歧」警示时果断降仓观望或收紧止损。',
+      trap: '单看 K 线局部形态不看全池分档与波动体制，容易在慢牛追高或大低开爆雷股上接飞刀；务必结合体检表顶部的狙击/避坑提醒与体制风控标签执行。'
     },
     {
       k: 'v4.5 三地 Top-12 精简日内模型 (OOS IC +0.190)',
@@ -728,6 +734,45 @@
         zL += cl; eR += wRC[jf] * zv;
         if (Math.abs(cl) > 0.002) topC.push({ n: (md.feat_meta[jf] && md.feat_meta[jf].n) || md.features[jf], c: cl });
       }
+      // v4.7 Main-Wave Overlay + Regime Guards (strictly PIT parity with radar/app.js)
+      var maBullV47 = false, asymVolV47 = 0;
+      if (md.mainwave_overlay && md.mainwave_overlay.w && t0Idx >= 20) {
+        var mw = md.mainwave_overlay;
+        var ma10S = 0;
+        for (var k10 = t0Idx - 9; k10 <= t0Idx; k10++) ma10S += preC[k10];
+        var ma10V = ma10S / 10.0;
+        var maB = (c0 > ma10V && ma10V > (m20 || c0) && (m20 || c0) > (m60 || c0)) ? 1.0 : 0.0;
+        maBullV47 = maB > 0.5;
+        var pSq = 0, pN = 0, nSq = 0, nN = 0, aSq = 0;
+        for (var k20 = t0Idx - 19; k20 <= t0Idx; k20++) {
+          var r20d = preC[k20 - 1] > 0 ? (preC[k20] / preC[k20 - 1] - 1.0) : 0;
+          aSq += r20d * r20d;
+          if (r20d > 0) { pSq += r20d * r20d; pN++; } else if (r20d < 0) { nSq += r20d * r20d; nN++; }
+        }
+        var rvM = Math.sqrt(aSq / 20.0) * 100.0;
+        var uRv = pN >= 2 ? Math.sqrt(pSq / pN) * 100.0 : rvM * 0.7;
+        var dRv = nN >= 2 ? Math.sqrt(nSq / nN) * 100.0 : rvM * 0.7;
+        asymVolV47 = (uRv - dRv) / (rvM + 0.5);
+        var mwVec = [maB * Math.max(0.0, hi250Prox - 0.80), maB * _clamp(volRv, -1.0, 2.0), asymVolV47];
+        var mwSc = 0;
+        for (var kmw = 0; kmw < 3; kmw++) mwSc += mw.w[kmw] * _clamp((mwVec[kmw] - mw.mu[kmw]) / Math.max(1e-6, mw.sd[kmw]), -3.5, 3.5);
+        var mwDelta = (mw.alpha || 0.35) * ((mwSc - mw.sc_mu) / Math.max(1e-6, mw.sc_sd)) * (mw.v45_sd || 0.154);
+        zL += mwDelta; eR += mwDelta * 12.0;
+        if (Math.abs(mwDelta) > 0.015) topC.push({ n: '主升浪突破叠加', c: mwDelta });
+      }
+      var rgC = md.regime_guards || { gap_dn_w: 0.14, gap_dn_thresh: -2.0, slow_bull_w: 0.14, slow_bull_ret60_min: 10.0, slow_bull_atr_max: 2.4 };
+      if (gapDv <= (rgC.gap_dn_thresh || -2.0)) {
+        var gSig = clv0 >= 0 ? clv0 : (clv0 * (1.0 + Math.max(0.0, volRv)));
+        var gDel = (rgC.gap_dn_w || 0.14) * gSig;
+        zL += gDel; eR += gDel * 12.0;
+        topC.push({ n: clv0 >= 0 ? '低开强承接' : '低开破位飞刀', c: gDel });
+      }
+      var isSlowBullC = (ret60 > (rgC.slow_bull_ret60_min || 10.0) && (atrPct || 99) < (rgC.slow_bull_atr_max || 2.4));
+      if (isSlowBullC && bias20 !== null) {
+        var sbDel = (rgC.slow_bull_w || 0.14) * (-_clamp((bias20 - 2.0) / 5.0, -1.5, 2.0));
+        zL += sbDel; eR += sbDel * 12.0;
+        if (Math.abs(sbDel) > 0.015) topC.push({ n: '慢牛贴线回踩', c: sbDel });
+      }
       topC.sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
       var rp = _sigmoid(zL);
       var qBin = null;
@@ -739,21 +784,42 @@
       var qLbl = qNum >= 5 ? 'Q5 强多优选' : (qNum === 4 ? 'Q4 温和偏多' : (qNum === 3 ? 'Q3 中性观望' : (qNum === 2 ? 'Q2 偏弱谨慎' : 'Q1 高危回避')));
       var qTone = qNum >= 4 ? 'bull' : (qNum <= 2 ? 'bear' : 'neut');
       var mktTagMap = { US: '美股专精', HK: '港股专精', A: 'A股专精' };
-      var icNoteMap = { US: '+0.043', HK: '+0.181', A: '+0.066' };
+      var icNoteMap = { US: '+0.069', HK: '+0.108', A: '+0.133' };
+      var sniperV47 = null;
+      if (qNum >= 5 && isSlowBullC && bias20 !== null && bias20 < 3.0) {
+        sniperV47 = { tone: 'bull', tag: '🎯 v4.7 狙击做多：低波慢牛贴线回踩', desc: 'IS 57.1% / 冻结 OOS 胜率 72.7% · 20D 均涨 +2.40% (n=55)' };
+      } else if (qNum >= 5 && (rsi0 || 50) < 35 && clv0 > 0.25) {
+        sniperV47 = { tone: 'bull', tag: '🎯 v4.7 狙击做多：超卖恐慌黄金坑', desc: 'IS 58.1% / 冻结 OOS 胜率 52.5% · 20D 均涨 +1.10% (n=139)' };
+      } else if (qNum >= 5 && maBullV47 && hi250Prox >= 0.88 && asymVolV47 > 0) {
+        sniperV47 = { tone: 'bull', tag: '🚀 v4.7 狙击做多：主升浪右侧突破', desc: 'IS 55.1% (+2.52%) / 冻结 OOS 均涨 +1.26% · 沿MA10/2×ATR持仓 (n=435)' };
+      } else if (qNum >= 4 && gapDv <= -2.0 && clv0 > 0.20) {
+        sniperV47 = { tone: 'bull', tag: '🛡️ v4.7 狙击做多：跳空低开强承接', desc: 'IS 57.8% (+4.57%) / 冻结 OOS 胜率 50.8% · 错杀修复 (n=185)' };
+      } else if (mkCoach === 'A' && qNum <= 1 && maxRet20 > 6.5) {
+        sniperV47 = { tone: 'bear', tag: '🚨 v4.7 高危避坑：A股暴涨脉冲回撤', desc: 'IS 54.5% / 冻结 OOS 下跌胜率 64.1% · 20D 均跌 -3.06% (n=234)' };
+      } else if (qNum <= 1 && maxRet20 > 7.0 && amtCv20 > 0.55) {
+        sniperV47 = { tone: 'bear', tag: '🚨 v4.7 高危避坑：放量暴涨透支', desc: 'IS 55.2% / 冻结 OOS 下跌胜率 62.4% · 20D 均跌 -1.83% (n=109)' };
+      } else if (qNum <= 1 && bearStack && (atrPct || 0) > 3.5 && ret5v > 2.0) {
+        sniperV47 = { tone: 'bear', tag: '🚨 v4.7 高危避坑：弱势高波反抽陷阱', desc: 'IS 51.8% / 冻结 OOS 下跌胜率 61.5% · 20D 均跌 -3.40% (n=26)' };
+      } else if (qNum <= 2 && gapDv <= -2.0 && clv0 < -0.20) {
+        sniperV47 = { tone: 'bear', tag: '🚨 v4.7 高危避坑：跳空低开破位飞刀', desc: '冻结 OOS 下跌胜率 58.8% · 20D 均跌 -0.52% · 警惕基本面证伪 (n=97)' };
+      }
+      var regimeNoteV47 = null;
+      if (hi250Prox >= 0.90 && volRv > 0.25 && clv0 < -0.10) {
+        regimeNoteV47 = { tone: 'warn', tag: '⚠️ v4.7 高位放量上影分歧', desc: '近52W高点放量冲高回落，可能为空中加油或派发见顶，建议收紧止损' };
+      } else if ((bw0 || 99) < 12.0 && Math.abs(ret20v) < 4.0) {
+        regimeNoteV47 = { tone: 'neut', tag: '⚪ v4.7 窄幅横盘·低信噪比观望', desc: '布林带宽<12%且20D无趋势，纯量价超额仅+0.45%，建议等放量变盘' };
+      } else if (above20 && (m20 || 0) < (m60 || 0) && ret5v >= 3.0) {
+        regimeNoteV47 = { tone: 'warn', tag: '🟡 v4.7 底部切换灰区·慎追高', desc: '站上MA20但MA20仍在MA60下方，真反转与下跌中继易混淆，等均线确认' };
+      }
       v4Model = {
         q: qNum, label: qLbl, tone: qTone, prob: +calP.toFixed(1), expRet: +calR.toFixed(2),
         market: mkCoach || 'ALL',
         mktTag: (mkCoach && mktTagMap[mkCoach]) ? mktTagMap[mkCoach] : '全池基座',
-        icNote: (mkCoach && icNoteMap[mkCoach]) ? icNoteMap[mkCoach] : '+0.119',
+        icNote: (mkCoach && icNoteMap[mkCoach]) ? icNoteMap[mkCoach] : '+0.101',
         dd20: +dd20v.toFixed(1), ret120_20: +ret120_20v.toFixed(1),
         vol5_20: +vol5_20v.toFixed(2), amihud20: +amihud20v.toFixed(2),
-        sniper: (mkCoach === 'US' && qNum >= 5 && amtCv20 < 0.30 && maxRet20 < 4.5)
-          ? { tone: 'bull', tag: '🎯 狙击做多：美股低波稳筹 Top10%', desc: '2026 OOS 胜率 61.5% · 20D 均涨 +2.96% (n=641)' }
-          : ((mkCoach === 'A' && qNum <= 1 && maxRet20 > 8.5 && amtCv20 > 0.65)
-            ? { tone: 'bear', tag: '🚨 高危避坑：A股暴涨脉冲末10%', desc: '2026 OOS 下跌胜率 66.7% · 20D 均跌 -0.99% (n=54)' }
-            : ((mkCoach === 'HK' && qNum <= 1 && gkVol20 > 3.5)
-              ? { tone: 'bear', tag: '🚨 高危避坑：港股高波派发末10%', desc: '2026 OOS 下跌胜率 68.6% · 20D 均跌 -7.17% (n=1,872)' }
-              : null)),
+        sniper: sniperV47,
+        regimeNote: regimeNoteV47,
         drivers: topC.slice(0, 2).map(function (x) { return x.n.replace(/【[^】]+】/g, '') + (x.c >= 0 ? '↑' : '↓'); }).join(' · ')
       };
       // Blend v4.0 model edge into signalBias so process grading aligns with v4.0
@@ -843,13 +909,16 @@
       ['ATR 止损 & 关键位', pill('neut', 'ATR14 ' + (setup.atrPct !== null ? setup.atrPct + '%' : '—')), '阻力 ' + setup.res60 + ' / 支撑 ' + setup.sup60 + ' · 多头2×ATR止损 ' + setup.stopLong],
       ['趋势信噪比 & VCP', pill(setup.effTone || 'neut', setup.effLabel || '—'), 'ATR14/60=' + (setup.atrRatio || '—') + 'x' + (setup.vcpBreak ? ' · 🔥 触发VCP缩量放量突破' : ' · 常规波动结构')],
       ['KDJ & 三重共振', pill(setup.triTone || 'neut', setup.triLabel || '—'), 'KDJ(9,3,3) J=' + (setup.kdjJ !== undefined ? setup.kdjJ : '—') + ' · 均线×MACD×OBV协同'],
-      ['GK低波×52W新高 (v4.5)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
-      ['成交额稳定×量价 (v4.5)', pill(setup.amtTone || 'neut', setup.amtLabel || '—'), '20D 成交额波动系数 CV=' + (setup.amtCv20 !== undefined ? setup.amtCv20 : '—') + ' · 量价相关 ' + (setup.pvCorr20 !== undefined ? ((setup.pvCorr20 >= 0 ? '+' : '') + setup.pvCorr20) : '—')],
-      ['三地专精特征 (v4.5)', pill(setup.v4Model ? (setup.v4Model.dd20 >= -6 ? 'bull' : (setup.v4Model.dd20 <= -15 ? 'warn' : 'neut')) : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · 回撤 ' + setup.v4Model.dd20 + '%') : '加载中'), setup.v4Model ? ('120-20D动量 ' + (setup.v4Model.ret120_20 >= 0 ? '+' : '') + setup.v4Model.ret120_20 + '% · 5/20D量比 ' + (setup.v4Model.vol5_20 >= 0 ? '+' : '') + setup.v4Model.vol5_20 + ' · Amihud ' + setup.v4Model.amihud20) : '20D回撤 / 120-20D动量 / 5/20D量比 / Amihud'],
-      ['v4.5 精简 Top-20 联合评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · ' + setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (2026 OOS IC ' + setup.v4Model.icNote + ')') : 'Top-20 精简三地分市场日K联合模型 (v4.5)']
+      ['GK低波×52W新高 (v4.7)', pill(setup.v4QualityTone || 'neut', setup.v4QualityLabel || '—'), 'GK20 ' + (setup.gkVol20 || '—') + '% · 距52W高 ' + (setup.hi250Prox ? (setup.hi250Prox * 100).toFixed(1) + '%' : '—') + ' · 20D最大单日 +' + (setup.maxRet20 || 0) + '% · FIP ' + (setup.fip60 !== undefined ? setup.fip60 : '—')],
+      ['成交额稳定×量价 (v4.7)', pill(setup.amtTone || 'neut', setup.amtLabel || '—'), '20D 成交额波动系数 CV=' + (setup.amtCv20 !== undefined ? setup.amtCv20 : '—') + ' · 量价相关 ' + (setup.pvCorr20 !== undefined ? ((setup.pvCorr20 >= 0 ? '+' : '') + setup.pvCorr20) : '—')],
+      ['三地专精特征 (v4.7)', pill(setup.v4Model ? (setup.v4Model.dd20 >= -6 ? 'bull' : (setup.v4Model.dd20 <= -15 ? 'warn' : 'neut')) : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · 回撤 ' + setup.v4Model.dd20 + '%') : '加载中'), setup.v4Model ? ('120-20D动量 ' + (setup.v4Model.ret120_20 >= 0 ? '+' : '') + setup.v4Model.ret120_20 + '% · 5/20D量比 ' + (setup.v4Model.vol5_20 >= 0 ? '+' : '') + setup.v4Model.vol5_20 + ' · Amihud ' + setup.v4Model.amihud20) : '20D回撤 / 120-20D动量 / 5/20D量比 / Amihud'],
+      ['v4.7 体制补强联合评估', pill(setup.v4Model ? setup.v4Model.tone : 'neut', setup.v4Model ? (setup.v4Model.mktTag + ' · ' + setup.v4Model.label + ' (' + setup.v4Model.prob + '%)') : '模型校准中'), setup.v4Model ? ('20D 期望 ' + (setup.v4Model.expRet >= 0 ? '+' : '') + setup.v4Model.expRet + '% · 主驱动: ' + (setup.v4Model.drivers || '多因子均衡') + ' (2026 OOS IC ' + setup.v4Model.icNote + ')') : '三地体制补强日K联合模型 (v4.7)']
     ];
+    if (setup.v4Model && setup.v4Model.regimeNote) {
+      rows.unshift(['🛡️ 体制风控提示', pill(setup.v4Model.regimeNote.tone, setup.v4Model.regimeNote.tag), setup.v4Model.regimeNote.desc]);
+    }
     if (setup.v4Model && setup.v4Model.sniper) {
-      rows.unshift(['⭐ 高胜率狙击提醒', pill(setup.v4Model.sniper.tone, setup.v4Model.sniper.tag), '<b>' + setup.v4Model.sniper.desc + '</b>']);
+      rows.unshift(['⭐ v4.7 高胜率场景', pill(setup.v4Model.sniper.tone, setup.v4Model.sniper.tag), '<b>' + setup.v4Model.sniper.desc + '</b>']);
     }
     return '<div class="ta-diag-grid">' + rows.map(function (r) {
       return '<div class="ta-diag-row"><span class="ta-k">' + r[0] + '</span>' + r[1] + '<span class="ta-d">' + r[2] + '</span></div>';
@@ -1159,7 +1228,7 @@
       (cfg.showBase60 !== false ? '<li style="color:var(--ink3);font-size:11.5px"><b>全池无条件对照</b>：' + baseLine + '</li>' : '') +
     '</ul>';
 
-    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 全维技术指标 & v4.5 模型体检（客观事实）' : '📐 图表辅助线与核心指标');
+    var indBoxTitle = cfg.indTitle || (cfg.setup ? '📐 T0 全维技术指标 & v4.7 模型体检（客观事实）' : '📐 图表辅助线与核心指标');
     var empBoxTitle = cfg.empTitle || '📊 5Y 真实大样本实证对照';
 
     el.className = cls;
