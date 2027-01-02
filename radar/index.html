@@ -82,7 +82,8 @@
 .plan-cell .ps{font-size:10.5px;color:var(--ink3)}
 
 .scrub-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line2);margin-bottom:8px;font-size:12px}
-.scrub-bar input[type="range"]{flex:1 1 200px;accent-color:var(--blue);cursor:pointer}
+.scrub-bar input[type="range"]{flex:1 1 220px;min-width:180px;accent-color:var(--blue);cursor:pointer}
+.scrub-bar > span,.scrub-bar > label,.scrub-bar > button{flex-shrink:0;white-space:nowrap}
 
 details.method-fold{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;box-shadow:var(--shadow)}
 details.method-fold summary{cursor:pointer;font-weight:800;font-size:13.5px;color:var(--blue);list-style:none;display:flex;align-items:center;justify-content:space-between}
@@ -171,7 +172,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
     <div class="scrub-bar" id="dailyScrubBar">
       <span style="font-weight:700;color:var(--blue)">📅 日 K 时间滑块：</span>
       <input id="dailyScrubRange" type="range" min="65" max="260" value="260">
-      <span id="dailyScrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;min-width:130px">最新交易日</span>
+      <span id="dailyScrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;width:215px;flex:0 0 215px;white-space:nowrap">最新交易日</span>
       <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--ink2)">
         <input id="chkDailyVerify" type="checkbox" checked> 回放时显示事后 20D 真实走势对照
       </label>
@@ -217,7 +218,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
     <div class="scrub-bar" id="scrubBar">
       <span style="font-weight:700;color:var(--blue)">⏱ 盘中时间滑块：</span>
       <input id="scrubRange" type="range" min="15" max="78" value="78">
-      <span id="scrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;min-width:110px">最新实时</span>
+      <span id="scrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;width:215px;flex:0 0 215px;white-space:nowrap">最新实时</span>
       <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--ink2)">
         <input id="chkVerify" type="checkbox" checked> 拖动回放时显示事后真实走势对照
       </label>
@@ -239,7 +240,7 @@ details.method-fold summary::-webkit-details-marker{display:none}
       <button id="btnErnNext" class="btn-sm" type="button" title="切换至下一财报周期">下一季 ▶</button>
       <span style="font-weight:700;color:var(--ink2);margin-left:4px">📅 财报前1月滑块：</span>
       <input id="ernScrubRange" type="range" min="-22" max="0" value="0">
-      <span id="ernScrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;min-width:130px">D-0 截点</span>
+      <span id="ernScrubLabel" style="font-weight:800;font-variant-numeric:tabular-nums;width:155px;flex:0 0 155px;white-space:nowrap">D-0 截点</span>
       <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--ink2)">
         <input id="chkErnVerify" type="checkbox" checked> 显示财报后 T+1/T+5 真实走势验证
       </label>
