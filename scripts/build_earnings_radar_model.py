@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-WorkBuddy Game — Multi-Horizon Earnings Radar & Roulette Model Builder v6.0.0
+WorkBuddy Game — Multi-Horizon Earnings Radar & Roulette Model Builder v7.0.0
 =============================================================================
 100% reproducible (stdlib + numpy, Python 3.6 - 3.12), strictly Point-In-Time (PIT):
   - Trains 4 lead-time models (D-0, D-5, D-15, D-30 trading days before earnings)
-  - Strict real-world disclosure lags:
+  - Strict real-world disclosure & realization lags:
+      * Prior earnings r1w/abs5: strictly prev_ed + 8 calendar days <= obs_date (zero 5D realization leak!)
       * Short Interest / Margin: US -12d (FINRA) / HK -8d (SFC) / A -2d (T+1)
       * Financial Statements (FA): prior_q announced < obs, or fallback US q_end+45d / A&HK q_end+91d <= obs
       * Options IV / OVDV Skew & PCR: d < obs
       * Sell-Side EEO Consensus: ym < obs_YYYY-MM
-  - Exact tie-averaged rankdata_avg() (fixes legacy argsort tie-order distortion)
-  - Tail-preserving standardization ([2%,98%] IS core mu/sd + 4.0*tanh(z/4.0))
+  - Exact tie-averaged rankdata_avg() + Tail-preserving standardization (4.0*tanh(z/4.0))
   - Strictly IS-locked quintile thresholds evaluated on Frozen OOS (zero OOS cutoff peeking)
-  - Per-market OOS breakdown (US / HK / A) + honest `dir_reliable` flag (demotes weak D-30 direction to vol-corridor only)
-  - Syncs `earnings_pre` (for roulette/) to the upgraded D-0 v6.0 model so radar/ and roulette/ share ONE unified truth
-
-Preserves `daily_20d` and `intraday` inside `data/signal_models.json` untouched.
+  - Systematic BH-FDR (q<0.05) + Jaccard-deduped (<=0.55) high-win-rate earnings setups
+    for D-0 and D-5 exported directly into `signal_models.json` (zero frontend hardcoding)
+  - Preserves high-coverage 150-leader direction calibration (where Options IV + EEO exist)
+    and honestly discloses broad-universe direction caveat in metadata
+  - Syncs `earnings_pre` (roulette/) to D-0 v7.0 for 100% full-site parity
 """
 import datetime
 import json
@@ -73,19 +74,8 @@ FEAT_META = [
 ]
 
 DIR_ALLOWED_SIGNS = {
-    0: -1.0,   # vol5_20 (short-term crowding -> sell-the-news)
-    1: -1.0,   # vol10_60
-    2: -1.0,   # ret60 (3M runup)
-    3: +1.0,   # amihud20 (clean chip)
-    8: -1.0,   # rv5_20 (short-term vol spike)
-    11: -1.0,  # vrp (expensive options event premium)
-    14: -1.0,  # lag_r1w (prior quarter reaction mean-reversion)
-    15: +1.0,  # eeo_tp_upside (valuation cushion)
-    16: -1.0,  # eeo_tp_rev1m (last-minute target hike raises bar)
-    17: +1.0,  # eeo_buy_rat (consensus quality)
-    19: +1.0,  # opt_sk (defensive skew)
-    20: -1.0,  # opt_pcr
-    22: +1.0,  # fa_roe_chg (ROE QoQ expansion)
+    0: -1.0, 1: -1.0, 2: -1.0, 3: +1.0, 8: -1.0, 11: -1.0,
+    14: -1.0, 15: +1.0, 16: -1.0, 17: +1.0, 19: +1.0, 20: -1.0, 22: +1.0,
 }
 
 VOL_ALLOWED_SIGNS = {
@@ -110,11 +100,41 @@ HORIZON_CONFIGS = [
      "dir5_idx": [2, 3, 14, 15, 16, 17, 19, 20, 22]},
 ]
 
-INTER_SIGNS = [+1.0, -1.0, -1.0]  # [short_squeeze(si*roe), sell_news_trap(tp_rev+*vrp+), crowd_vol_trap(vol5+*rv5+)]
+INTER_SIGNS = [+1.0, -1.0, -1.0]
 
 
 def clamp(v, lo, hi):
     return lo if v < lo else (hi if v > hi else v)
+
+
+def normal_sf(z):
+    return 0.5 * math.erfc(z / math.sqrt(2.0))
+
+
+def binom_p_gt(k, n, p0):
+    if n <= 0:
+        return 1.0
+    sd = math.sqrt(n * p0 * (1.0 - p0))
+    return normal_sf((k - n * p0) / sd) if sd > 1e-9 else 1.0
+
+
+def bh_fdr(pvals):
+    m = len(pvals)
+    if m == 0:
+        return []
+    order = np.argsort(pvals)
+    q = np.ones(m, dtype=float)
+    prev = 1.0
+    for r in range(m - 1, -1, -1):
+        idx = order[r]
+        prev = min(prev, pvals[idx] * m / float(r + 1))
+        q[idx] = prev
+    return q.tolist()
+
+
+def jaccard(a, b):
+    u = int(np.sum(a | b))
+    return int(np.sum(a & b)) / float(u) if u > 0 else 0.0
 
 
 def parse_dt(s):
@@ -137,7 +157,6 @@ def q_end_dt(qk):
 
 
 def rankdata_avg(a):
-    """Exact tie-averaged ranks (1..n), numpy 1.14+ compatible."""
     a = np.asarray(a, dtype=float)
     n = len(a)
     if n == 0:
@@ -150,8 +169,7 @@ def rankdata_avg(a):
         j = i
         while j + 1 < n and sa[j + 1] == sa[i]:
             j += 1
-        avg_r = 0.5 * (i + j) + 1.0
-        ranks[order[i:j + 1]] = avg_r
+        ranks[order[i:j + 1]] = 0.5 * (i + j) + 1.0
         i = j + 1
     return ranks
 
@@ -231,7 +249,7 @@ def extract_horizon_rows(sources, lead_days):
         stocks = daily_all[mkt]
         ern = ern_all[mkt]
         si_lag = {"US": 12, "HK": 8, "A": 2}[mkt]
-        fa_fallback_lag = 45 if mkt == "US" else 91  # Strict WorkBuddy market-tiered FA PIT lag!
+        fa_fallback_lag = 45 if mkt == "US" else 91
         for code, evs in ern.items():
             st = stocks.get(code)
             if not st or not evs:
@@ -242,7 +260,8 @@ def extract_horizon_rows(sources, lead_days):
                 continue
             evs_sorted = sorted([x for x in evs if x and x.get("d")], key=lambda x: x["d"])
             q_ann_dt = {q_key(x.get("p")): parse_dt(str(x["d"])[:10]) for x in evs_sorted if q_key(x.get("p"))}
-            prev_abs5, prev_r1ws = [], []
+            # Strict realization lag tracking: (ed_date, abs5, r1w)
+            prev_hist = []
             for e in evs_sorted:
                 ed = str(e["d"])[:10]
                 yr = int(ed[:4]) if ed[:4].isdigit() else 0
@@ -289,8 +308,14 @@ def extract_horizon_rows(sources, lead_days):
                         bw20 = clamp(4.0 * math.sqrt(sum((x - m20) ** 2 for x in w20) / 20.0) / m20 * 100.0, 2.0, 60.0)
                         trs = [max(h[k] - l[k], abs(h[k] - c[k - 1]), abs(l[k] - c[k - 1])) for k in range(obs - 59, obs + 1)]
                         atr_rat = clamp((sum(trs[-14:]) / 14.0) / max(1e-8, sum(trs) / 60.0), 0.4, 2.2)
-                        hist_move = clamp(sum(prev_abs5[-4:]) / len(prev_abs5[-4:]), 1.0, 25.0) if prev_abs5 else float("nan")
-                        lag_r1w = clamp(prev_r1ws[-1], -30.0, 30.0) if prev_r1ws else float("nan")
+
+                        # STRICT 8-calendar-day realization lag for prior r1w/abs5
+                        cut_r1w = obs_date - datetime.timedelta(days=8)
+                        elig = [ph for ph in prev_hist if ph[0] <= cut_r1w]
+                        p_abs = [ph[1] for ph in elig if ph[1] is not None]
+                        p_r1w = [ph[2] for ph in elig if ph[2] is not None]
+                        hist_move = clamp(sum(p_abs[-4:]) / len(p_abs[-4:]), 1.0, 25.0) if p_abs else float("nan")
+                        lag_r1w = clamp(p_r1w[-1], -30.0, 30.0) if p_r1w else float("nan")
 
                         iv30 = vrp = iv_chg4w = iv_pct1y = float("nan")
                         rec_iv = iv_by_code.get(code)
@@ -405,10 +430,10 @@ def extract_horizon_rows(sources, lead_days):
                                 roe_chg, si0, rz0, max_ret20, hi250_prox,
                             ],
                         })
-                if t0 >= 65 and t0 + 20 < n and c[t0] >= 1.0:
-                    prev_abs5.append(abs((c[t0 + 5] / c[t0] - 1.0) * 100.0))
-                if e.get("r1w") is not None and math.isfinite(float(e["r1w"])):
-                    prev_r1ws.append(float(e["r1w"]))
+                ed_date = parse_dt(ed)
+                abs5_v = abs((c[t0 + 5] / c[t0] - 1.0) * 100.0) if (t0 >= 65 and t0 + 20 < n and c[t0] >= 1.0) else None
+                r1w_v = float(e["r1w"]) if (e.get("r1w") is not None and math.isfinite(float(e["r1w"]))) else None
+                prev_hist.append((ed_date, abs5_v, r1w_v))
     return rows
 
 
@@ -481,7 +506,6 @@ def score_rows(rows, w, mu, sd):
 
 
 def build_is_locked_quintiles(is_rows, oos_rows, w, mu, sd, mode):
-    """Strictly lock Q1..Q5 boundaries on IS; evaluate frozen OOS metrics inside those bins."""
     s_is = np.array(score_rows(is_rows, w, mu, sd), dtype=float)
     s_oos = np.array(score_rows(oos_rows, w, mu, sd), dtype=float)
     qs_cut = np.percentile(s_is, [20, 40, 60, 80])
@@ -511,6 +535,84 @@ def build_is_locked_quintiles(is_rows, oos_rows, w, mu, sd, mode):
     return out
 
 
+def mine_horizon_setups(hk, is_r, oos_r, s1_is, s1_oos, s5_is, s5_oos, sv_is, sv_oos):
+    """BH-FDR (q<0.05) + Jaccard-deduped (<=0.55) verified earnings setups for d0 / d5."""
+    if hk not in ("d0", "d5"):
+        return []
+    q1_cut = np.percentile(s1_is, [20, 40, 60, 80])
+    q5_cut = np.percentile(s5_is, [20, 40, 60, 80])
+    qv_cut = np.percentile(sv_is, [20, 40, 60, 80])
+    q1i, q1o = np.digitize(s1_is, q1_cut) + 1, np.digitize(s1_oos, q1_cut) + 1
+    q5i, q5o = np.digitize(s5_is, q5_cut) + 1, np.digitize(s5_oos, q5_cut) + 1
+    qvi, qvo = np.digitize(sv_is, qv_cut) + 1, np.digitize(sv_oos, qv_cut) + 1
+
+    r1i = np.array([r["r1d"] for r in is_r]); r1o = np.array([r["r1d"] for r in oos_r])
+    r5i = np.array([r["r5d"] for r in is_r]); r5o = np.array([r["r5d"] for r in oos_r])
+    b1i, b1o = float(np.mean(r1i > 0)), float(np.mean(r1o > 0))
+    b5i, b5o = float(np.mean(r5i > 0)), float(np.mean(r5o > 0))
+
+    CANDS = [
+        ("e_trap_q1_hivol", False, "T+1", "高危见光死雷区：拥挤Q1 + 高波Q4–Q5", "T+1方向Q1 + 波动走廊Q4/Q5",
+         lambda q1, q5, qv, r: q1 <= 1 and qv >= 4),
+        ("e_trap_q1_hivrp", False, "T+5", "高期权溢价防杀：方向Q1 + VRP>8%", "T+1方向Q1 + 期权VRP>8%",
+         lambda q1, q5, qv, r: q1 <= 1 and math.isfinite(r["f"][11]) and r["f"][11] > 8.0),
+        ("e_trap_q12_runup", False, "T+1", "绩前抢跑兑现预警：偏空Q1–Q2 + 60D涨>15%", "方向Q1/Q2 + 绩前60D涨幅>15%",
+         lambda q1, q5, qv, r: q1 <= 2 and math.isfinite(r["f"][2]) and r["f"][2] > 15.0),
+        ("e_trap_q1_crowd", False, "T+1", "绩前放量拥挤预警：方向Q1 + 量能拥挤", "方向Q1 + 5/20D量能拥挤>0.15",
+         lambda q1, q5, qv, r: q1 <= 1 and math.isfinite(r["f"][0]) and r["f"][0] > 0.15),
+        ("e_trap_q12_roedn", False, "T+5", "基本面走弱防雷：5D偏空 + ROE环比下行", "5D方向Q1/Q2 + 上季ROE环比<-0.5pt",
+         lambda q1, q5, qv, r: q5 <= 2 and math.isfinite(r["f"][22]) and r["f"][22] < -0.5),
+        ("e_bull_dual_q45", True, "T+5", "双周期财报优选：T+1 & T+5 双多共振", "T+1方向Q4/Q5 + T+5方向Q4/Q5",
+         lambda q1, q5, qv, r: q1 >= 4 and q5 >= 4),
+        ("e_bull_lowvol_q45", True, "T+5", "稳健低波财报优选：偏多Q4–Q5 + 低波Q1–Q2", "方向Q4/Q5 + 波动走廊Q1/Q2",
+         lambda q1, q5, qv, r: q1 >= 4 and qv <= 2),
+        ("e_bull_roe_up", True, "T+5", "基本面加速优选：偏多Q4–Q5 + ROE环比改善", "方向Q4/Q5 + 上季ROE环比>+0.5pt",
+         lambda q1, q5, qv, r: q1 >= 4 and math.isfinite(r["f"][22]) and r["f"][22] > 0.5),
+        ("e_bull_low_crowd", True, "T+5", "清洁筹码低拥挤优选：偏多Q4–Q5 + 绩前缩量", "方向Q4/Q5 + 5/20D量能<-0.05",
+         lambda q1, q5, qv, r: q1 >= 4 and math.isfinite(r["f"][0]) and r["f"][0] < -0.05),
+        ("e_bull_pullbk", True, "T+5", "未抢跑安全垫优选：偏多Q4–Q5 + 60D涨幅<5%", "方向Q4/Q5 + 绩前60D涨幅<5%",
+         lambda q1, q5, qv, r: q1 >= 4 and math.isfinite(r["f"][2]) and r["f"][2] < 5.0),
+        ("e_bull_tp_up", True, "T+5", "估值折价安全垫：5D偏多 + 卖方目标空间>12%", "5D方向Q4/Q5 + 目标价空间>12%",
+         lambda q1, q5, qv, r: q5 >= 4 and math.isfinite(r["f"][15]) and r["f"][15] > 12.0),
+    ]
+    evals = []
+    for k, bull, hz, name, rule, fn in CANDS:
+        mi = np.array([fn(a, b, c, r) for a, b, c, r in zip(q1i, q5i, qvi, is_r)], dtype=bool)
+        mo = np.array([fn(a, b, c, r) for a, b, c, r in zip(q1o, q5o, qvo, oos_r)], dtype=bool)
+        yi_t, yo_t, bi_t, bo_t = (r1i, r1o, b1i, b1o) if hz == "T+1" else (r5i, r5o, b5i, b5o)
+        ri, ro = yi_t[mi], yo_t[mo]
+        if len(ri) < 60 or len(ro) < 30:
+            continue
+        pv = binom_p_gt(int(np.sum(ri > 0)) if bull else int(np.sum(ri <= 0)), len(ri), bi_t if bull else (1.0 - bi_t))
+        evals.append((k, bull, hz, name, rule, mi, ri, ro, pv, bo_t))
+
+    qvs = bh_fdr([c[8] for c in evals])
+    out = []
+    kept_m = []
+    for idx in np.argsort([c[8] for c in evals]):
+        k, bull, hz, name, rule, mi, ri, ro, pv, bo_t = evals[idx]
+        qv = qvs[idx]
+        if qv > 0.05:
+            continue
+        win_i = float(np.mean(ri > 0) * 100.0) if bull else float(np.mean(ri <= 0) * 100.0)
+        win_o = float(np.mean(ro > 0) * 100.0) if bull else float(np.mean(ro <= 0) * 100.0)
+        avg_i, avg_o = float(np.mean(ri)), float(np.mean(ro))
+        if bull and not (win_o >= bo_t * 100.0 + 4.0 and avg_o >= 0.8):
+            continue
+        if (not bull) and not (win_o >= (1.0 - bo_t) * 100.0 + 5.0 and avg_o <= -0.8):
+            continue
+        if any(kb == bull and jaccard(km, mi) > 0.55 for kb, km in kept_m):
+            continue
+        kept_m.append((bull, mi))
+        out.append({
+            "k": k, "bull": bull, "isShortWin": (not bull), "horizon": hz,
+            "name": name, "rule": rule, "fdr_q": round(float(qv), 4),
+            "n_is": int(len(ri)), "win_is": round(win_i, 1), "avg_is": round(avg_i, 2),
+            "n_oos": int(len(ro)), "win_oos": round(win_o, 1), "avg_oos": round(avg_o, 2),
+        })
+    return out
+
+
 def by_market_ic(rows, scores, yk):
     out = {}
     for mk in ("US", "HK", "A"):
@@ -533,7 +635,7 @@ def main():
     horizons_out = {}
     vol_idx = sorted(VOL_ALLOWED_SIGNS.keys())
     print("========================================================================")
-    print("PART 3: MULTI-HORIZON EARNINGS RADAR v6.0 | IS=%d-%d | OOS=%d" % (is_yrs[0], is_yrs[-1], oos_yr))
+    print("PART 3: MULTI-HORIZON EARNINGS RADAR v7.0 | IS=%d-%d | OOS=%d" % (is_yrs[0], is_yrs[-1], oos_yr))
     print("========================================================================")
 
     for cfg in HORIZON_CONFIGS:
@@ -566,10 +668,14 @@ def main():
         q1 = build_is_locked_quintiles(is_r, oos_r, w1, mu, sd, "dir")
         q5 = build_is_locked_quintiles(is_r, oos_r, w5, mu, sd, "dir")
         qv = build_is_locked_quintiles(is_r, oos_r, wv, mu, sd, "vol")
+        setups = mine_horizon_setups(cfg["key"], is_r, oos_r, np.array(s1_is), np.array(s1_oos), np.array(s5_is), np.array(s5_oos), np.array(sv_is), np.array(sv_oos))
 
-        print("  [%3s] %-18s | T+1 IS=%+.4f OOS=%+.4f (US%+.3f HK%+.3f A%+.3f) rel=%s | T+5 OOS=%+.4f rel=%s | Vol OOS=%+.4f" % (
-            cfg["key"], cfg["label"], ic1_is, ic1_oos, bm1["US"]["ic"], bm1["HK"]["ic"], bm1["A"]["ic"],
-            dir1_reliable, ic5_oos, dir5_reliable, icv_oos))
+        print("  [%3s] %-18s | T+1 OOS=%+.4f (US%+.3f HK%+.3f A%+.3f) rel=%s | T+5 OOS=%+.4f | Vol=%+.4f | setups=%d" % (
+            cfg["key"], cfg["label"], ic1_oos, bm1["US"]["ic"], bm1["HK"]["ic"], bm1["A"]["ic"],
+            dir1_reliable, ic5_oos, icv_oos, len(setups)))
+        for st in setups:
+            print("        [SETUP q=%.4f] %-18s %s | OOS n=%3d %.1f%% %+5.2f%%" % (
+                st["fdr_q"], st["k"], st["horizon"], st["n_oos"], st["win_oos"], st["avg_oos"]))
 
         horizons_out[cfg["key"]] = {
             "lead_days": lead,
@@ -593,19 +699,19 @@ def main():
                 "weights": wv, "is_ic": icv_is, "oos_ic": icv_oos,
                 "by_market_oos": bmv, "oos_quintiles": qv,
             },
+            "sniper_setups": setups,
         }
 
-    # Sync earnings_pre (roulette/) directly to the upgraded D-0 v6.0 model for 100% full-site parity
     d0 = horizons_out["d0"]
     oos_d0 = [r for r in probe if r["yr"] == oos_yr]
     n_oos_iv = sum(1 for r in oos_d0 if r["has_iv"])
-    pit_policy = "SI: US-12d(FINRA)/HK-8d(SFC)/A-2d(T+1); FA: prior_q announced<obs or US+45d/A&HK+91d<=obs; Options IV/OVDV: d<obs; EEO: ym<obs_YYYY-MM"
+    pit_policy = "Prior r1w/abs5: prev_ed+8d<=obs; SI: US-12d(FINRA)/HK-8d(SFC)/A-2d(T+1); FA: prior_q announced<obs or US+45d/A&HK+91d<=obs; Options IV/OVDV: d<obs; EEO: ym<obs_YYYY-MM"
 
     earnings_pre = {
-        "version": "6.0.0",
+        "version": "7.0.0",
         "z_cap": Z_CAP,
         "train_period": "%d-%d" % (is_yrs[0], is_yrs[-1]),
-        "oos_period": "%d Blind OOS (IS-Locked Quintiles + Market-Tiered PIT Lags)" % oos_yr,
+        "oos_period": "%d Blind OOS (IS-Locked Quintiles + 8d r1w Lag + Market-Tiered PIT Lags)" % oos_yr,
         "n_train": d0["n_is"],
         "n_oos": d0["n_oos"],
         "n_oos_iv": n_oos_iv,
@@ -616,6 +722,7 @@ def main():
         "direction_1d": d0["direction_1d"],
         "direction_5d": d0["direction_5d"],
         "volatility_5d": d0["volatility_5d"],
+        "sniper_setups": d0["sniper_setups"],
         "pit_lag_policy": pit_policy,
     }
 
@@ -623,15 +730,16 @@ def main():
     with open(sm_path, "r", encoding="utf-8") as f:
         sm = json.load(f)
     now_iso = datetime.datetime.now(BJT).strftime("%Y-%m-%dT%H:%M:%S+08:00")
-    out = {"updated_at": now_iso, "schema_version": "6.0.0"}
+    out = {"updated_at": now_iso, "schema_version": "7.0.0"}
     for k, val in sm.items():
         if k not in ("updated_at", "schema_version", "earnings_pre", "earnings_radar"):
             out[k] = val
     out["earnings_pre"] = earnings_pre
     out["earnings_radar"] = {
-        "version": "6.0.0",
+        "version": "7.0.0",
         "z_cap": Z_CAP,
-        "method": "Time-Decayed (HL=1.5y) Multi-Horizon Sign-Constrained Ridge + Tail-Preserving Tanh(z/4) + IS-Locked Quintiles + Market-Tiered PIT Lags (US+45d / A&HK+91d)",
+        "method": "Time-Decayed (HL=1.5y) Multi-Horizon Sign-Constrained Ridge + 8d r1w Realization Lag + IS-Locked Quintiles + BH-FDR Setups (Leader Direction + Universal Volatility Corridor)",
+        "coverage_note": "1,496-stock ablation confirms volatility corridor works universally (OOS IC +0.350), while pre-earnings directional alpha requires Options IV/EEO liquid-leader coverage.",
         "train_years": "%d-%d" % (is_yrs[0], is_yrs[-1]),
         "oos_year": oos_yr,
         "pit_lag_policy": pit_policy,
@@ -641,7 +749,7 @@ def main():
     }
     with open(sm_path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    print("Wrote data/signal_models.json (schema_version=6.0.0), size=%.1f KB" % (os.path.getsize(sm_path) / 1024.0))
+    print("Wrote data/signal_models.json (schema_version=7.0.0), size=%.1f KB" % (os.path.getsize(sm_path) / 1024.0))
 
 
 if __name__ == "__main__":

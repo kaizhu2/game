@@ -114,12 +114,12 @@ details.method-fold summary::-webkit-details-marker{display:none}
 <script src="../theme.js?v=3"></script>
 <script src="../shared/wb-utils.js"></script>
 <script src="../shared/unified-fetch.js"></script>
-<script>WBFetch.prefetch(['../data/signal_models.json?v=60','../data/daily_index.json','../data/intraday_profiles.json']);</script>
+<script>WBFetch.prefetch(['../data/signal_models.json?v=70','../data/daily_index.json','../data/intraday_profiles.json']);</script>
 <script src="../shared/l1-governance.js"></script>
 <script src="../shared/vendor/echarts.min.js"></script>
 <script src="../shared/unified-echarts.js?v=2"></script>
 <script src="../shared/game-account.js"></script>
-<script src="../shared/game-coach.js?v=61"></script>
+<script src="../shared/game-coach.js?v=70"></script>
 </head>
 <body data-theme-control="1" data-color-control="1">
 
@@ -154,7 +154,8 @@ details.method-fold summary::-webkit-details-marker{display:none}
       <span class="src-pill" id="qSrc">初始化</span>
     </div>
     <span class="res-tag neut" id="resTag" style="margin-left:auto">待计算</span>
-    <div class="res-advice" id="resAdvice">输入任意 A / 港 / 美股代码，系统将同步拉取最新日 K 与当日分时图，运行严格样本外（OOS）校准的日 K / 日内 / 下季财报三模型引擎输出涨跌概率、归因拆解与 ATR 风控交易计划。</div>
+    <div class="res-advice" id="resAdvice">输入任意 A / 港 / 美股代码，系统将同步拉取最新日 K、实时大盘基准与当日分时图，运行严格样本外（OOS）校准的日 K v7.0 / 日内 v7.0 / 下季财报 v7.0 三模型引擎输出涨跌概率、BH-FDR 高胜率组合与 ATR 风控交易计划。</div>
+    <div id="dataFreshBar" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:var(--ink3);padding-top:4px"></div>
   </div>
 
   <!-- CHART 1: REAL-TIME DAILY K-LINE + 20D MODEL VERDICT -->
@@ -177,12 +178,12 @@ details.method-fold summary::-webkit-details-marker{display:none}
         <input id="chkDailyVerify" type="checkbox" checked> 回放时显示事后 20D 真实走势对照
       </label>
       <button id="btnDailyScrubNow" class="btn-sm" type="button">回到最新</button>
-      <button id="btnAnalogues" class="btn-sm" type="button" style="border-color:var(--blue);color:var(--blue);font-weight:700">🔍 历史相似 Top-20</button>
+      <button id="btnAnalogues" class="btn-sm" type="button" style="border-color:var(--blue);color:var(--blue);font-weight:700">🔍 历史相似 v3.0 (RBF)</button>
     </div>
     <div id="chartDaily" class="chart-main" style="height:420px"></div>
     <div id="analoguePanel" class="ana-panel">
       <div class="ana-hd">
-        <h3 id="anaTitle">🔍 历史相似 Top-20 加权超额推演 &amp; Top-5 典型走势（已叠加至上方日 K 右侧）</h3>
+        <h3 id="anaTitle">🔍 历史相似 v3.0（保留幅度 RBF + ±14日去重 · Top-20 加权超额 Alpha 推演）</h3>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <button id="btnAnaScopeCross" class="btn-sm on" type="button">🌐 同市场跨股匹配</button>
           <button id="btnAnaScopeSelf" class="btn-sm" type="button">📌 仅看本股历史</button>
@@ -247,20 +248,20 @@ details.method-fold summary::-webkit-details-marker{display:none}
       <button id="btnErnLive" class="btn-sm" type="button">回到下季实盘</button>
     </div>
     <div id="chartEarnings" class="chart-main" style="height:390px"></div>
-    <div id="ernSignalPanel" class="sig-panel">加载 v6.0 滚动多提前期财报雷达模型（D-0 / D-5 / D-15 / D-30 自适应切换，IS锁定分位 + 市场分级披露滞后）中…</div>
+    <div id="ernSignalPanel" class="sig-panel">加载 v7.0 滚动多提前期财报雷达模型（D-0 / D-5 / D-15 / D-30 自适应切换，8d 严格 r1w 延迟 + IS锁定分位 + BH-FDR 场景标签）中…</div>
   </div>
 
   <!-- COLLAPSIBLE FULL QUANT MODEL & DECISION PLAYBOOK -->
   <details class="method-fold">
     <summary>
-      <span>📊 三周期模型 v6.0（纯日K 20D / 日内 5m 执行 / 滚动多提前期财报）样本外（OOS）实证与决策手册（点击展开）</span>
-      <span style="font-size:11.5px;color:var(--ink3);font-weight:600">严格 PIT · IS锁分位 → OOS冻结 · 真实成本</span>
+      <span>📊 三周期模型 v7.0（1,496股日K 24F / 日内 20F 执行 / 滚动财报 + 相似盘面 v3.0）样本外实证与决策手册（点击展开）</span>
+      <span style="font-size:11.5px;color:var(--ink3);font-weight:600">严格 PIT · IS锁分位 → OOS冻结 · BH-FDR 门禁 · 真实成本</span>
     </summary>
     <div class="method-body" id="methodBody">加载模型统计中…</div>
   </details>
 </div>
 
 <script src="../colorscheme.js"></script>
-<script src="./app.js?v=top20v2"></script>
+<script src="./app.js?v=70"></script>
 </body>
 </html>

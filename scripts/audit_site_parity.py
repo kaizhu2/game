@@ -63,9 +63,11 @@ def main():
             code = m.group(1).strip()
             if not code:
                 continue
-            r = subprocess.run(["node", "-e", "new Function(process.argv[1])", code], capture_output=True, text=True)
-            if r.returncode != 0:
-                failures.append("Gate2b(%s inline#%d): %s" % (rel_h, bi, (r.stderr or r.stdout).strip().splitlines()[0]))
+            proc2b = subprocess.Popen(["node", "-e", "new Function(process.argv[1])", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            out2b, err2b = proc2b.communicate()
+            if proc2b.returncode != 0:
+                msg2b = (err2b.decode("utf-8", "replace") or out2b.decode("utf-8", "replace")).strip().splitlines()[0]
+                failures.append("Gate2b(%s inline#%d): %s" % (rel_h, bi, msg2b))
 
     # Gate 3: ECharts pages must load shared/unified-echarts.js
     for p in html_files:
