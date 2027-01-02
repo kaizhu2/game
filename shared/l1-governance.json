@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-02 10:19",
+  "updated_at": "2027-01-02 11:30",
   "schema_version": "1.1",
   "health": {
     "quiz": {
@@ -48,14 +48,14 @@
       "title": "分时博弈实验室",
       "status": "ok",
       "cadence": "weekly",
-      "updated_at": "2027-01-01 13:23",
+      "updated_at": "2027-01-02 11:29",
       "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
     },
     "radar": {
       "title": "实战看图决策台",
       "status": "ok",
       "cadence": "live",
-      "updated_at": "2027-01-02T10:06:29+08:00",
+      "updated_at": "2027-01-02T11:30:09+08:00",
       "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
     },
     "unlock-arena": {
