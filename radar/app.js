@@ -867,21 +867,13 @@
     var comboMap = {};
     (mod.combos || []).forEach(function (x) { comboMap[x.k] = x; });
     if (tripleBull > 0 && mfi14 > 60 && comboMap.d_triple_mfi) hitCombos.push(Object.assign({ bull: true }, comboMap.d_triple_mfi));
-    if (mwInfo && mwInfo.maBull && mwInfo.hiProx >= 0.88 && mwInfo.ret20 >= 6.0) {
-      hitCombos.push({ bull: true, name: '🚀 v4.7 主升浪右侧突破体制', win_oos: 71.1, avg_oos: 2.5, desc: '多头排列+贴近52W新高，沿MA10/2×ATR持仓防误杀' });
-    }
-    if (gapD <= -2.0 && clv < -0.25) {
-      hitCombos.push({ bull: false, name: '🚨 v4.7 跳空低开破位（防接飞刀）', desc: '大幅低开且收盘弱于日内低位，警惕基本面证伪持续阴跌' });
-    } else if (gapD <= -2.0 && clv > 0.30) {
-      hitCombos.push({ bull: true, name: '🛡️ v4.7 跳空低开强承接（错杀修复）', desc: '大幅低开后日内买盘强势拉回，情绪错杀修复概率更高' });
-    }
     if (hi250Prox >= 0.90 && volR > 0.25 && clv < -0.10) {
-      hitCombos.push({ bull: false, name: '⚠️ v4.7 高位放量上影分歧', desc: '近52W高点放量冲高回落，可能为空中加油或派发见顶，建议收紧止损' });
+      hitCombos.push({ bull: false, isRegimeGuard: true, name: '⚠️ v4.7 高位放量上影分歧', rule: '52W>=90% + 放量 + 收弱', desc: '可能为空中加油或派发见顶，建议收紧止损' });
     }
     if (bollBw < 12.0 && Math.abs(ret20) < 4.0) {
-      hitCombos.push({ bull: false, name: '⚪ v4.7 窄幅横盘·低信噪比观望', desc: '布林带宽极窄且20D无趋势，纯量价超额空间有限，建议等待放量变盘' });
+      hitCombos.push({ bull: false, isRegimeGuard: true, name: '⚪ v4.7 窄幅横盘·低信噪比观望', rule: 'BBW<12% + |20D|<4%', desc: '纯量价超额空间有限，建议等待放量变盘' });
     } else if (px > m20 && m20 < m60 && ret5 >= 3.0) {
-      hitCombos.push({ bull: false, name: '🟡 v4.7 底部切换灰区·慎追高', desc: '站上MA20但MA20仍在MA60下方，真反转与下跌中继易混淆，等均线粘合确认' });
+      hitCombos.push({ bull: false, isRegimeGuard: true, name: '🟡 v4.7 底部切换灰区·慎追高', rule: '站上MA20 + MA20<MA60 + 5D>=3%', desc: '真反转与下跌中继易混淆，等均线粘合确认' });
     }
     if (donch20 > 0.90 && obvS > 0.12 && volR > 0.10 && comboMap.d_donch_obv) hitCombos.push(Object.assign({ bull: true }, comboMap.d_donch_obv));
     if (vcpBreak > 0.5 && comboMap.d_vcp_break) hitCombos.push(Object.assign({ bull: true }, comboMap.d_vcp_break));
@@ -1270,12 +1262,18 @@
     var ud = upDownColors();
     var isDailyHist = !!(dE && dE.isHist && state.dailyBars && isFinite(dE.lim));
     var px, pc, chgPct, srcTxt;
+    var isIntraHist = !isDailyHist && !!(iE && state.intraSess && isFinite(iE.lim) && iE.lim < state.intraSess.t.length - 1);
     if (isDailyHist) {
       var limH = dE.lim;
       px = state.dailyBars.c[limH];
       pc = (limH > 0 && state.dailyBars.c[limH - 1] > 0) ? state.dailyBars.c[limH - 1] : px;
       chgPct = pc > 0 ? ((px / pc - 1) * 100) : 0;
       srcTxt = '⏪ 历史日K回放 · 截点 ' + (dE.t0Date || '') + '（已屏蔽今日实盘与日内分时）';
+    } else if (isIntraHist) {
+      px = iE.px;
+      pc = (state.intraSess && state.intraSess.pc > 0) ? state.intraSess.pc : px;
+      chgPct = pc > 0 ? ((px / pc - 1) * 100) : 0;
+      srcTxt = '⏪ 盘中分时回放 · 截点 ' + (state.intraSess.t[iE.lim] || '') + '（已屏蔽后续实盘价）';
     } else {
       px = (q && q.px) || (iE && iE.px) || (dE && dE.px);
       pc = (q && q.pc) || (state.intraSess && state.intraSess.pc) || (state.dailyBars && state.dailyBars.c.length >= 2 ? state.dailyBars.c[state.dailyBars.c.length - 2] : px);
@@ -1501,12 +1499,21 @@
     var b = dE.tier.bin, ud = upDownColors();
     var combosHtml = dE.hitCombos.length
       ? dE.hitCombos.map(function (c) {
+          if (c.isRegimeGuard) {
+            return '<div class="combo-chip hit-bear">' +
+              '<span><b>' + c.name + '</b>' + (c.rule ? ('（' + c.rule + '）') : '') + '</span>' +
+              '<span style="font-weight:700">' + (c.desc || '体制风控提示') + '</span>' +
+            '</div>';
+          }
           var cls = c.sniper ? (c.bull ? 'sniper-bull' : 'sniper-bear') : (c.bull ? 'hit-bull' : 'hit-bear');
           var lblW = c.isShortWin ? 'OOS下跌胜率 ' : 'OOS胜率 ';
           var ico = c.sniper ? '' : (c.bull ? '🟢 ' : '🔴 ');
+          var statTxt = isFinite(c.win_oos)
+            ? (lblW + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + (c.n_oos ? (' (n=' + c.n_oos + ')') : ''))
+            : (c.desc || '');
           return '<div class="combo-chip ' + cls + '">' +
-            '<span><b>' + ico + c.name + '</b>（' + c.rule + '）</span>' +
-            '<span style="font-weight:800">' + lblW + c.win_oos + '% · 均收益 ' + fmtSgn(c.avg_oos, 2, '%') + ' (n=' + c.n_oos + ')</span>' +
+            '<span><b>' + ico + c.name + '</b>' + (c.rule ? ('（' + c.rule + '）') : '') + '</span>' +
+            '<span style="font-weight:800">' + statTxt + '</span>' +
           '</div>';
         }).join('')
       : '<div class="combo-chip">当前未命中极端单条规则组合，以 v4.7 三地分市场体制补强模型（Top-20 基座 + 主升浪/跳空低开/慢牛三层补强，OOS IC +0.101）校准概率为准。</div>';
@@ -1518,7 +1525,7 @@
     var verifyBanner = '';
     if (dE.isHist && state.showDailyVerify && dE.actualFwdRet !== null && dE.actualFwdDays > 0) {
       var vCol = dE.actualFwdRet >= 0 ? ud.up : ud.dn;
-      var hitTxt = (dE.calProb >= 50 && dE.actualFwdRet > 0) || (dE.calProb < 50 && dE.actualFwdRet <= 0) ? '✅ 方向一致' : '⚠️ 方向偏离';
+      var hitTxt = dE.tier.dir === 0 ? '⏸ 中性观望（无方向押注）' : (((dE.tier.dir > 0 && dE.actualFwdRet > 0) || (dE.tier.dir < 0 && dE.actualFwdRet < 0)) ? '✅ 方向一致' : '⚠️ 方向偏离');
       verifyBanner = '<div class="combo-chip ' + (dE.actualFwdRet >= 0 ? 'hit-bull' : 'hit-bear') + '" style="margin-bottom:8px">' +
         '<span><b>🔎 事后真实走势对照</b>（T0 ' + dE.t0Date + ' → T+' + dE.actualFwdDays + 'D ' + dE.fwdDate + '）</span>' +
         '<span style="font-weight:800;color:' + vCol + '">实际涨跌 ' + fmtSgn(dE.actualFwdRet, 2, '%') + ' · ' + hitTxt + '</span>' +
@@ -1861,22 +1868,32 @@
   }
 
   function mergeQuoteIntoDaily(dBars, q) {
-    if (!dBars || !q || !(q.px > 0)) return;
+    if (!dBars || !q || !(q.px > 0) || !dBars.c || !dBars.c.length) return;
     var dm = String(q.time || '').match(/(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})/);
     var qDate = dm ? (dm[1] + '-' + dm[2] + '-' + dm[3]) : '';
-    var lastD = dBars.d[dBars.d.length - 1];
+    var li = dBars.c.length - 1;
+    var lastD = dBars.d[li];
+    var refPrev = (qDate && qDate > lastD) ? dBars.c[li] : (li > 0 ? dBars.c[li - 1] : dBars.c[li]);
+    var scale = 1.0;
+    if (refPrev > 0 && q.pc > 0 && Math.abs(q.pc / refPrev - 1) > 0.08) {
+      var ratio = refPrev / q.pc;
+      if (ratio > 0.15 && ratio < 6.0) scale = ratio;
+      else return; // Skip incompatible adjustment/split scale instead of injecting fake cliff
+    } else if (refPrev > 0 && Math.abs(q.px / refPrev - 1) > 0.38) {
+      return;
+    }
+    var qPx = q.px * scale, qOp = (q.open || q.px) * scale, qHi = Math.max(q.high || q.px, q.px, q.open || q.px) * scale, qLo = Math.min(q.low > 0 ? q.low : q.px, q.px, q.open || q.px) * scale;
     if (qDate && qDate > lastD) {
       dBars.d.push(qDate);
-      dBars.o.push(q.open);
-      dBars.h.push(Math.max(q.high, q.px, q.open));
-      dBars.l.push(Math.min(q.low, q.px, q.open));
-      dBars.c.push(q.px);
-      dBars.v.push(q.vol || dBars.v[dBars.v.length - 1]);
+      dBars.o.push(qOp);
+      dBars.h.push(qHi);
+      dBars.l.push(qLo);
+      dBars.c.push(qPx);
+      dBars.v.push(q.vol || dBars.v[li]);
     } else if (qDate && qDate === lastD) {
-      var li = dBars.c.length - 1;
-      dBars.c[li] = q.px;
-      if (q.high > dBars.h[li]) dBars.h[li] = q.high;
-      if (q.low > 0 && q.low < dBars.l[li]) dBars.l[li] = q.low;
+      dBars.c[li] = qPx;
+      if (qHi > dBars.h[li]) dBars.h[li] = qHi;
+      if (qLo > 0 && qLo < dBars.l[li]) dBars.l[li] = qLo;
     }
   }
 
