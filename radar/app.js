@@ -255,6 +255,9 @@
           var r = arr[i];
           var op = parseFloat(r[1]), cl = parseFloat(r[2]), hi = parseFloat(r[3]), lo = parseFloat(r[4]), vl = (parseFloat(r[5]) || 0) * (/^(sh|sz)/.test(tx) ? 100 : 1);
           if (!isFinite(cl) || cl <= 0) continue;
+          if (!isFinite(op) || op <= 0) op = cl;
+          if (!isFinite(hi) || hi <= 0) hi = Math.max(op, cl);
+          if (!isFinite(lo) || lo <= 0) lo = Math.min(op, cl);
           d.push(String(r[0]).slice(0, 10));
           o.push(op); c.push(cl); h.push(hi); l.push(lo); v.push(vl);
         }
@@ -273,6 +276,9 @@
           var p = kl[i].split(',');
           var op = parseFloat(p[1]), cl = parseFloat(p[2]), hi = parseFloat(p[3]), lo = parseFloat(p[4]), vl = parseFloat(p[5]) || 0;
           if (!isFinite(cl) || cl <= 0) continue;
+          if (!isFinite(op) || op <= 0) op = cl;
+          if (!isFinite(hi) || hi <= 0) hi = Math.max(op, cl);
+          if (!isFinite(lo) || lo <= 0) lo = Math.min(op, cl);
           d.push(p[0]); o.push(op); c.push(cl); h.push(hi); l.push(lo); v.push(vl);
         }
         return c.length >= 30 ? { d: d, o: o, h: h, l: l, c: c, v: v, source: '东财实盘日K (前复权)', em: em, name: j.data.name } : null;
@@ -1855,7 +1861,7 @@
     rng.value = lim;
     document.getElementById('scrubLabel').textContent = (lim === n - 1) ? ('最新 ' + sess.t[lim]) : ('回放 ' + sess.t[lim] + ' / ' + sess.t[n - 1]);
 
-    var dCtx = getStrictD1DailyCtx(state.dailyBars, sess.d) || (state.lastDailyEval ? state.lastDailyEval.ctxForIntraday : null);
+    var dCtx = getStrictD1DailyCtx(state.dailyBars, sess.d) || ((state.lastDailyEval && !state.lastDailyEval.isHist) ? state.lastDailyEval.ctxForIntraday : null);
     state.lastIntraEval = evaluateIntradayFusion(sess, lim, dCtx);
     // Re-score Daily 20D with live intraday close-strength fusion when viewing latest bar!
     if (state.dailyBars && lim === n - 1 && (state.dailyScrubIdx === null || state.dailyScrubIdx === state.dailyBars.c.length - 1)) {
@@ -1953,7 +1959,7 @@
         if (dBars) {
           updateDailyScrubAndRedraw();
           renderEarningsSection();
-      ensureLiveMktBench(sym.mkt).then(function (b) { if (b && state.intraSess) updateScrubAndRedraw(); });
+      ensureLiveMktBench(sym.mkt).then(function (b) { if (mySeq === reqSeq && b && state.intraSess) updateScrubAndRedraw(); });
         } else {
           state.lastDailyEval = null;
           document.getElementById('dailySignalPanel').innerHTML = '未能拉取到该标的日 K 数据，请检查代码是否正确。';
@@ -2624,7 +2630,7 @@
   function init() {
     bindEvents();
     Promise.all([
-      WBFetch.fetchJSON('../data/signal_models.json?v=20'),
+      WBFetch.fetchJSON('../data/signal_models.json?v=21'),
       WBFetch.fetchJSON('../data/daily_index.json'),
       WBFetch.fetchJSON('../data/intraday_profiles.json').catch(function () { return {}; })
     ]).then(function (arr) {
