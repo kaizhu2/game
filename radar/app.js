@@ -1350,7 +1350,7 @@
     var pr = state.intraPrefs;
     var s = iE.series;
 
-    var linePx = new Array(n).fill(null), ohlc = new Array(n).fill(null), vBars = new Array(n).fill(null);
+    var linePx = new Array(n).fill(null), ohlc = new Array(n).fill('-'), vBars = new Array(n).fill(null);
     var vwap = new Array(n).fill(null), up1 = new Array(n).fill(null), dn1 = new Array(n).fill(null), up2 = new Array(n).fill(null), dn2 = new Array(n).fill(null), rsi = new Array(n).fill(null);
     var minP = pc, maxP = pc;
     for (var i = 0; i <= drawTo; i++) {
@@ -2092,7 +2092,7 @@
             kData.push(ohlcAll[i]);
             actualLine.push(i === asOfIdx ? db.c[i] : null);
           } else {
-            kData.push(null);
+            kData.push('-');
             actualLine.push(state.ernShowVerify ? db.c[i] : null);
           }
           projMid.push(null); coneHi.push(null); coneLo.push(null);
@@ -2112,14 +2112,16 @@
         var baseErnPx = db.c[d0Idx];
         var real1Idx = Math.min(nAll - 1, cyc.ernIdx);
         var real5Idx = Math.min(nAll - 1, cyc.ernIdx + 4);
-        var real1Ret = baseErnPx > 0 ? ((db.c[real1Idx] / baseErnPx - 1) * 100) : null;
-        var real5Ret = baseErnPx > 0 ? ((db.c[real5Idx] / baseErnPx - 1) * 100) : null;
+        var real1Ret = (baseErnPx > 0 && isFinite(db.c[real1Idx])) ? ((db.c[real1Idx] / baseErnPx - 1) * 100) : null;
+        var real5Ret = (baseErnPx > 0 && isFinite(db.c[real5Idx])) ? ((db.c[real5Idx] / baseErnPx - 1) * 100) : null;
         var hit1 = (real1Ret !== null) && ((ev.win1d >= 50 && real1Ret >= 0) || (ev.win1d < 50 && real1Ret < 0));
         var hit5 = (real5Ret !== null) && ((ev.win5d >= 50 && real5Ret >= 0) || (ev.win5d < 50 && real5Ret < 0));
         var inCone = (real5Ret !== null) && (Math.abs(real5Ret) <= ev.avgAbs5d * 1.15);
-        verifyHtml = '<div class="combo-chip ' + (hit1 ? 'sniper-bull' : 'sniper-bear') + '">' +
-          '<span><b>历史回溯实证（预测日 ' + asOfDt + ' → 财报日 ' + cyc.date + '）</b> · 真实 T+1: <b style="color:' + (real1Ret >= 0 ? ud.up : ud.dn) + '">' + (real1Ret >= 0 ? '+' : '') + real1Ret.toFixed(2) + '%</b> (' + (hit1 ? '✓ 方向命中' : '✗ 方向偏差') + ') · 真实 T+5: <b style="color:' + (real5Ret >= 0 ? ud.up : ud.dn) + '">' + (real5Ret >= 0 ? '+' : '') + real5Ret.toFixed(2) + '%</b> (' + (hit5 ? '✓ 命中' : '✗ 偏差') + ')</span>' +
-          '<span style="font-weight:800">' + (inCone ? '✓ 落入 ±' + ev.avgAbs5d.toFixed(1) + '% 波动走廊' : '⚠ 超出波动走廊') + '</span></div>';
+        if (real1Ret !== null && real5Ret !== null) {
+          verifyHtml = '<div class="combo-chip ' + (hit1 ? 'sniper-bull' : 'sniper-bear') + '">' +
+            '<span><b>历史回溯实证（预测日 ' + asOfDt + ' → 财报日 ' + cyc.date + '）</b> · 真实 T+1: <b style="color:' + (real1Ret >= 0 ? ud.up : ud.dn) + '">' + (real1Ret >= 0 ? '+' : '') + real1Ret.toFixed(2) + '%</b> (' + (hit1 ? '✓ 方向命中' : '✗ 方向偏差') + ') · 真实 T+5: <b style="color:' + (real5Ret >= 0 ? ud.up : ud.dn) + '">' + (real5Ret >= 0 ? '+' : '') + real5Ret.toFixed(2) + '%</b> (' + (hit5 ? '✓ 命中' : '✗ 偏差') + ')</span>' +
+            '<span style="font-weight:800">' + (inCone ? '✓ 落入 ±' + ev.avgAbs5d.toFixed(1) + '% 波动走廊' : '⚠ 超出波动走廊') + '</span></div>';
+        }
       } else {
         for (var j = winStart; j <= nAll - 1; j++) {
           xLbls.push(db.d[j].slice(5));
@@ -2127,21 +2129,21 @@
             kData.push(ohlcAll[j]);
             actualLine.push(j === asOfIdx ? db.c[j] : null);
           } else {
-            kData.push(null);
+            kData.push('-');
             actualLine.push(state.ernShowVerify ? db.c[j] : null);
           }
           projMid.push(null); coneHi.push(null); coneLo.push(null);
         }
         var gapSlots = Math.min(8, Math.max(2, Math.round(bizDiff / 3)));
         for (var g = 1; g < gapSlots; g++) {
-          xLbls.push(''); kData.push(null); actualLine.push(null); projMid.push(null); coneHi.push(null); coneLo.push(null);
+          xLbls.push(''); kData.push('-'); actualLine.push(null); projMid.push(null); coneHi.push(null); coneLo.push(null);
         }
         ernXIdx = xLbls.length;
-        xLbls.push('📅 ' + cyc.date.slice(5)); kData.push(null); actualLine.push(null); projMid.push(asOfPx); coneHi.push(asOfPx); coneLo.push(asOfPx);
+        xLbls.push('📅 ' + cyc.date.slice(5)); kData.push('-'); actualLine.push(null); projMid.push(asOfPx); coneHi.push(asOfPx); coneLo.push(asOfPx);
         t1XIdx = xLbls.length;
-        xLbls.push('绩后 T+1'); kData.push(null); actualLine.push(null); projMid.push(p1Px); coneHi.push(hi1Px); coneLo.push(lo1Px);
+        xLbls.push('绩后 T+1'); kData.push('-'); actualLine.push(null); projMid.push(p1Px); coneHi.push(hi1Px); coneLo.push(lo1Px);
         t5XIdx = xLbls.length;
-        xLbls.push('绩后 T+5'); kData.push(null); actualLine.push(null); projMid.push(p5Px); coneHi.push(hi5Px); coneLo.push(lo5Px);
+        xLbls.push('绩后 T+5'); kData.push('-'); actualLine.push(null); projMid.push(p5Px); coneHi.push(hi5Px); coneLo.push(lo5Px);
         projMid[asOfXIdx] = asOfPx;
       }
 
@@ -2166,7 +2168,7 @@
         var series = [
           {
             name: '财报周期日K (PIT截点前)', type: 'candlestick', data: kData,
-            itemStyle: { color: ud.up, color0: ud.dn, borderColor: ud.up, borderColor0: ud.dn },
+            itemStyle: { color: chartUpDown().up, color0: chartUpDown().dn, borderColor: chartUpDown().up, borderColor0: chartUpDown().dn },
             markLine: { silent: false, symbol: 'none', data: mLines }
           },
           {

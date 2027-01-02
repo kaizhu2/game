@@ -252,6 +252,9 @@
       if (s.label && s.label.show && !s.labelLayout) {
         s.labelLayout = { hideOverlap: true };
       }
+      if (s.type === 'candlestick' && Array.isArray(s.data)) {
+        s.data = s.data.map(function (pt) { return pt == null ? '-' : pt; });
+      }
       if (s.type === 'pie') {
         if (s.avoidLabelOverlap == null) s.avoidLabelOverlap = true;
         if (!s.labelLayout) s.labelLayout = { hideOverlap: true };

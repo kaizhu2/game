@@ -114,13 +114,13 @@
       var rel = i - c.t0RelIdx;
       xLbls.push(i === preN - 1 ? 'B 决策点' : (rel === 0 ? 'T0 解禁' : (rel > 0 ? 'T+' + rel : 'T' + rel)));
       kPre.push(c.preOhlc[i]);
-      kPost.push(null);
+      kPost.push('-');
       vData.push({ value: c.preVol[i], itemStyle: { color: c.preOhlc[i][1] >= c.preOhlc[i][0] ? '#c8322b' : '#1f8a5f', opacity: 0.72 } });
     }
     if (state.revealed) {
       for (var j = 0; j < postN; j++) {
         xLbls.push('持+' + (j + 1) + 'D');
-        kPre.push(null);
+        kPre.push('-');
         kPost.push(c.postOhlc[j]);
         vData.push({ value: c.postVol[j], itemStyle: { color: c.postOhlc[j][1] >= c.postOhlc[j][0] ? '#c8322b' : '#1f8a5f', opacity: 0.55 } });
       }
