@@ -180,19 +180,20 @@ details.method-fold summary::-webkit-details-marker{display:none}
       <button id="btnAnalogues" class="btn-sm" type="button" style="border-color:var(--blue);color:var(--blue);font-weight:700">🔍 历史最像 5 盘面</button>
     </div>
     <div id="chartDaily" class="chart-main" style="height:420px"></div>
-    <div id="dailySignalPanel" class="sig-panel">加载日 K 20D 模型预测中…</div>
     <div id="analoguePanel" class="ana-panel">
       <div class="ana-hd">
-        <h3 id="anaTitle">🔍 历史最像 5 个盘面 &amp; 后续 20D 走势叠加</h3>
-        <div style="display:flex;align-items:center;gap:8px">
-          <span id="anaMeta" style="font-size:11px;color:var(--ink3)">严格 PIT 匹配（仅搜索 T0 之前 25 个交易日以上历史）</span>
+        <h3 id="anaTitle">🔍 历史最像 5 个盘面 &amp; 后续 20D 走势延展（已直接叠加至上方日 K 图右侧）</h3>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button id="btnAnaScopeCross" class="btn-sm on" type="button">🌐 同市场跨股匹配</button>
+          <button id="btnAnaScopeSelf" class="btn-sm" type="button">📌 仅看本股历史</button>
+          <span id="anaMeta" style="font-size:11px;color:var(--ink3)">严格 PIT 匹配</span>
           <button id="btnCloseAnalogues" class="btn-sm" type="button">收起</button>
         </div>
       </div>
       <div id="anaKpis" class="ana-kpis"></div>
-      <div id="chartAnalogues" style="width:100%;height:300px"></div>
       <div id="anaTableWrap"></div>
     </div>
+    <div id="dailySignalPanel" class="sig-panel">加载日 K 20D 模型预测中…</div>
     <details id="dailyT0Checkup" class="t0-checkup-box" open>
       <summary>
         <span id="t0CheckupTitle">📐 当前 T0 全维盘面体检（均线 / 布林 / MACD / RSI / 量价 OBV / ATR / VCP）</span>
@@ -260,6 +261,6 @@ details.method-fold summary::-webkit-details-marker{display:none}
 </div>
 
 <script src="../colorscheme.js"></script>
-<script src="./app.js?v=63"></script>
+<script src="./app.js?v=64"></script>
 </body>
 </html>

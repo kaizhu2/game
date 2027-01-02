@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 scripts/build_daily_ohlcv.py
           python3 scripts/update_daily_5y_shards_yf.py
+          python3 scripts/build_analogue_index.py
           python3 scripts/build_signal_models.py
           python3 scripts/build_earnings_radar_model.py
           python3 scripts/build_unlock_arena.py

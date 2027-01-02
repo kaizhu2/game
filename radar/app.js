@@ -21,6 +21,10 @@
     dailyBars: null,
     liveIntraSess: null,
     analogueOpen: false,
+    analogueScope: 'cross',
+    lastAnalogues: null,
+    analogueMeta: null,
+    analogueBins: {},
     longDailyCache: {},
     bbg5yIndex: undefined,
     bbg5yShards: {},
@@ -1368,9 +1372,15 @@
     var st = Math.max(0, lim - 119);
     var dts = bars.d.slice(st, drawTo + 1), o = bars.o.slice(st, drawTo + 1), h = bars.h.slice(st, drawTo + 1), l = bars.l.slice(st, drawTo + 1), c = bars.c.slice(st, drawTo + 1), v = bars.v.slice(st, drawTo + 1);
     var padN = Math.max(0, drawTo - lim);
+    var anaRes = (state.analogueOpen && state.lastAnalogues && state.lastAnalogues.top5 && state.lastAnalogues.top5.length && state.lastAnalogues.t0Date === bars.d[lim]) ? state.lastAnalogues : null;
+    var extraProj = anaRes ? Math.max(0, 20 - padN) : 0;
+    if (extraProj > 0) {
+      for (var ep = 1; ep <= extraProj; ep++) dts.push('T+' + (padN + ep));
+    }
+    var totalPad = padN + extraProj;
     function padNull(arr) {
       var sl = arr.slice(st);
-      if (padN > 0) sl = sl.concat(new Array(padN).fill(null));
+      if (totalPad > 0) sl = sl.concat(new Array(totalPad).fill(null));
       return sl;
     }
     var m5 = padNull(dE.ma5), m20 = padNull(dE.ma20), m60 = padNull(dE.ma60);
@@ -1386,6 +1396,9 @@
 
     var ohlc = c.map(function (_, k) { return [o[k], c[k], l[k], h[k]]; });
     var vBars = v.map(function (val, k) { return { value: val, itemStyle: { color: c[k] >= o[k] ? ud.up : ud.dn, opacity: 0.72, borderRadius: [2, 2, 0, 0] } }; });
+    if (extraProj > 0) {
+      for (var ep2 = 0; ep2 < extraProj; ep2++) { ohlc.push('-'); vBars.push(null); }
+    }
 
     var panels = ['main', 'vol'];
     if (pr.macd) panels.push('macd');
@@ -1458,6 +1471,47 @@
         name: 'RSI(14)', type: 'line', xAxisIndex: ri, yAxisIndex: ri, data: rsi, showSymbol: false, lineStyle: { width: 1.5, color: '#8b5cf6' }, itemStyle: { color: '#8b5cf6' },
         areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(139,92,246,0.16)' }, { offset: 1, color: 'rgba(139,92,246,0.01)' }] } },
         markLine: { silent: true, symbol: 'none', label: { show: false }, data: [{ yAxis: 70, lineStyle: { type: 'dashed', color: 'rgba(225,29,72,0.55)', width: 1 } }, { yAxis: 30, lineStyle: { type: 'dashed', color: 'rgba(16,185,129,0.55)', width: 1 } }] }
+      });
+    }
+    // Project Top-5 Historical Analogues + Mean Forecast directly to the right of T0 on Daily K-Line!
+    if (anaRes) {
+      var anaPal = ['#f59e0b', '#10b981', '#a855f7', '#ec4899', '#06b6d4'];
+      var px0 = bars.c[lim];
+      var ndP = px0 >= 100 ? 2 : 3;
+      if (!isHist) {
+        ml.push({ xAxis: limRel, lineStyle: { type: 'dashed', color: '#2563eb', width: 1.5 }, label: { show: true, position: 'insideStartTop', formatter: 'T0 ' + bars.d[lim] + ' · 未来20D延展', color: '#2563eb', fontSize: 10, fontWeight: 700 } });
+        maD.push([{ xAxis: limRel, itemStyle: { color: 'rgba(37,99,235,0.055)' } }, { xAxis: Math.min(dts.length - 1, limRel + 20) }]);
+        series[0].markLine = { silent: true, symbol: 'none', data: ml };
+        series[0].markArea = { silent: true, data: maD };
+      }
+      var avgProj = new Array(dts.length).fill(null);
+      avgProj[limRel] = +px0.toFixed(ndP);
+      anaRes.top5.forEach(function (it, idxA) {
+        var lineData = new Array(dts.length).fill(null);
+        lineData[limRel] = +px0.toFixed(ndP);
+        for (var fk = 0; fk < 20 && (limRel + 1 + fk) < dts.length; fk++) {
+          var rPct = it.fwd20[fk];
+          lineData[limRel + 1 + fk] = +(px0 * (1 + rPct / 100)).toFixed(ndP);
+        }
+        series.push({
+          name: '#' + (idxA + 1) + ' ' + it.code + ' ' + it.date.slice(2),
+          type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: lineData, showSymbol: false, smooth: 0.15,
+          lineStyle: { width: 1.6, color: anaPal[idxA % anaPal.length], opacity: 0.78 },
+          itemStyle: { color: anaPal[idxA % anaPal.length] },
+          z: 7
+        });
+      });
+      for (var ak = 0; ak < 20 && (limRel + 1 + ak) < dts.length; ak++) {
+        var smR = 0;
+        for (var k5 = 0; k5 < anaRes.top5.length; k5++) smR += anaRes.top5[k5].fwd20[ak];
+        avgProj[limRel + 1 + ak] = +(px0 * (1 + (smR / anaRes.top5.length) / 100)).toFixed(ndP);
+      }
+      series.push({
+        name: '5盘面均值预测',
+        type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: avgProj, showSymbol: false, smooth: 0.15,
+        lineStyle: { width: 2.8, type: 'dashed', color: dark ? '#f8fafc' : '#0f172a' },
+        itemStyle: { color: dark ? '#f8fafc' : '#0f172a' },
+        z: 9
       });
     }
 
@@ -1969,146 +2023,212 @@
     });
   }
 
-  function findTop5Analogues(longBars, targetDt) {
-    if (!longBars || !longBars.c || longBars.c.length < 110) return null;
-    var d = longBars.d, c = longBars.c, h = longBars.h, l = longBars.l, v = longBars.v;
-    var n = c.length;
-    var t0 = -1;
-    for (var ti = n - 1; ti >= 0; ti--) {
-      if (d[ti] <= targetDt) { t0 = ti; break; }
+  function computeCurrentAnalogueQuery(bars, t0) {
+    if (!bars || !bars.c || t0 < 65) return null;
+    var c = bars.c, h = bars.h, v = bars.v;
+    var ma20 = WBCoach.sma(c, 20), ma60 = WBCoach.sma(c, 60);
+    var boll = WBCoach.bollinger(c, 20, 2), macd = WBCoach.macd(c, 12, 26, 9), rsi = WBCoach.rsiSeries(c, 14);
+    var px = c[t0], base = c[t0 - 19];
+    if (!px || !base || !isFinite(ma60[t0]) || !isFinite(ma20[t0])) return null;
+    var pVec = new Array(20), pSum = 0;
+    for (var k = 0; k < 20; k++) { pVec[k] = c[t0 - 19 + k] / base - 1; pSum += pVec[k]; }
+    var pMean = pSum / 20, pSq = 0;
+    for (var k2 = 0; k2 < 20; k2++) { pVec[k2] -= pMean; pSq += pVec[k2] * pVec[k2]; }
+    var pNorm = Math.sqrt(pSq);
+    if (pNorm < 1e-6) return null;
+    for (var k3 = 0; k3 < 20; k3++) pVec[k3] /= pNorm;
+
+    var bias20 = (px / ma20[t0] - 1) * 100;
+    var bias60 = (px / ma60[t0] - 1) * 100;
+    var bUp = boll.up[t0], bDn = boll.dn[t0];
+    var pctB = (bUp > bDn) ? ((px - bDn) / (bUp - bDn)) : 0.5;
+    var mH = clamp((macd.hist[t0] || 0) / px * 100, -6, 6);
+    var rV = isFinite(rsi[t0]) ? rsi[t0] : 50;
+    var v5 = 0, v20 = 0, rSq = 0;
+    for (var j = t0 - 19; j <= t0; j++) {
+      v20 += (v[j] || 0);
+      if (j >= t0 - 4) v5 += (v[j] || 0);
+      if (j > 0 && c[j - 1] > 0) { var rr = c[j] / c[j - 1] - 1; rSq += rr * rr; }
     }
+    var volR = Math.log(clamp(v20 > 0 ? ((v5 / 5) / (v20 / 20)) : 1, 0.2, 4.0));
+    var rv20 = Math.sqrt(rSq / 20) * 100;
+    var hi250 = px;
+    for (var w = Math.max(0, t0 - 249); w <= t0; w++) if (h[w] > hi250) hi250 = h[w];
+    var hiProx = hi250 > 0 ? (px / hi250) : 0.85;
+    return { path20: pVec, state8: [bias20, bias60, rV, pctB, mH, rv20, volR, hiProx] };
+  }
+
+  function loadCrossStockAnalogueBin(mkt) {
+    if (state.analogueMeta && state.analogueBins[mkt]) {
+      return Promise.resolve({ meta: state.analogueMeta, buf: state.analogueBins[mkt] });
+    }
+    var pMeta = state.analogueMeta
+      ? Promise.resolve(state.analogueMeta)
+      : WBFetch.fetchJSON('../data/daily_5y_shards/analogue_meta.json').then(function (m) { state.analogueMeta = m; return m; }).catch(function () { return null; });
+    return pMeta.then(function (meta) {
+      if (!meta || !meta.markets || !meta.markets[mkt]) return null;
+      if (state.analogueBins[mkt]) return { meta: meta, buf: state.analogueBins[mkt] };
+      var binUrl = '../data/daily_5y_shards/' + meta.markets[mkt].bin;
+      return fetch(binUrl).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (ab) {
+        if (!ab) return null;
+        state.analogueBins[mkt] = ab;
+        return { meta: meta, buf: ab };
+      }).catch(function () { return null; });
+    });
+  }
+
+  function findTop5CrossStockAnalogues(mkt, curBars, targetDt, meta, buf) {
+    if (!curBars || !meta || !buf || !meta.markets || !meta.markets[mkt]) return null;
+    var t0 = -1;
+    for (var ti = curBars.d.length - 1; ti >= 0; ti--) { if (curBars.d[ti] <= targetDt) { t0 = ti; break; } }
+    if (t0 < 65) return null;
+    var q = computeCurrentAnalogueQuery(curBars, t0);
+    if (!q) return null;
+
+    var mInfo = meta.markets[mkt];
+    var mu = mInfo.mu, sd = mInfo.sd, stocks = mInfo.stocks, dates = meta.dates;
+    var stU = new Array(8), sq = 0;
+    for (var m = 0; m < 8; m++) { var z = clamp((q.state8[m] - mu[m]) / Math.max(1e-6, sd[m]), -3.5, 3.5); stU[m] = z; sq += z * z; }
+    var nm = Math.sqrt(sq) || 1;
+    for (var m2 = 0; m2 < 8; m2++) stU[m2] /= nm;
+
+    // Strict PIT date cutoff: candDate <= targetDt - 35 calendar days (ensures full 20 trading-day forward realized prior to T0!)
+    var cutDate = shiftISO(targetDt, -35);
+    var recSize = meta.rec_bytes || 52;
+    var nRec = Math.floor(buf.byteLength / recSize);
+    var dv = new DataView(buf);
+    var i8 = new Int8Array(buf);
+    var pQ = q.path20;
+    var inv127 = 1 / 127;
+
+    // Maintain Top-40 candidates during single linear scan (<20ms for 75k records)
+    var best = [];
+    var minSim = -2;
+    for (var r = 0; r < nRec; r++) {
+      var off = r * recSize;
+      var dIdx = dv.getUint16(off + 2, true);
+      var dtStr = dates[dIdx];
+      if (!dtStr || dtStr > cutDate) continue;
+      var dotP = 0;
+      for (var kp = 0; kp < 20; kp++) dotP += pQ[kp] * i8[off + 4 + kp];
+      var dotS = 0;
+      for (var ks = 0; ks < 8; ks++) dotS += stU[ks] * i8[off + 24 + ks];
+      var pCorr = dotP * inv127, sCos = dotS * inv127;
+      var sim = 0.55 * pCorr + 0.45 * sCos;
+      if (best.length < 40 || sim > minSim) {
+        best.push({ r: r, off: off, sIdx: dv.getUint16(off, true), date: dtStr, sim: sim, pCorr: pCorr, sCos: sCos });
+        if (best.length > 60) {
+          best.sort(function (a, b) { return b.sim - a.sim; });
+          best.length = 40;
+          minSim = best[39].sim;
+        }
+      }
+    }
+    best.sort(function (a, b) { return b.sim - a.sim; });
+
+    // Pick Top-5 distinct stocks (diverse cross-stock showcase!)
+    var top5 = [], usedStock = {};
+    for (var bi = 0; bi < best.length && top5.length < 5; bi++) {
+      var cand = best[bi];
+      if (usedStock[cand.sIdx]) continue;
+      usedStock[cand.sIdx] = true;
+      var stPair = stocks[cand.sIdx] || ['?', '?'];
+      var fwd20 = [];
+      for (var fk = 0; fk < 20; fk++) fwd20.push(+(i8[cand.off + 32 + fk] * (meta.fwd_scale || 0.5)).toFixed(2));
+      top5.push({
+        code: stPair[0],
+        name: stPair[1],
+        date: cand.date,
+        sim: cand.sim,
+        simPct: +(clamp(cand.sim, 0, 0.999) * 100).toFixed(1),
+        pathPct: +(clamp(cand.pCorr, -1, 1) * 100).toFixed(0),
+        statePct: +(clamp(cand.sCos, -1, 1) * 100).toFixed(0),
+        fwd20: fwd20,
+        ret5: fwd20[4],
+        ret10: fwd20[9],
+        ret20: fwd20[19]
+      });
+    }
+    return { t0Date: curBars.d[t0], scope: 'cross', poolDesc: mkt + ' 全市场 ' + mInfo.n_stocks + ' 股 5年 BBG 索引（' + nRec.toLocaleString() + ' 盘面 · 严格PIT截止 ' + cutDate + '）', top5: top5 };
+  }
+
+  function findTop5SelfAnalogues(longBars, targetDt, sym) {
+    if (!longBars || !longBars.c || longBars.c.length < 110) return null;
+    var d = longBars.d, c = longBars.c, h = longBars.h, v = longBars.v, n = c.length;
+    var t0 = -1;
+    for (var ti = n - 1; ti >= 0; ti--) { if (d[ti] <= targetDt) { t0 = ti; break; } }
     if (t0 < 95) return null;
 
-    var ma20 = WBCoach.sma(c, 20);
-    var ma60 = WBCoach.sma(c, 60);
-    var boll = WBCoach.bollinger(c, 20, 2);
-    var macd = WBCoach.macd(c, 12, 26, 9);
-    var rsi = WBCoach.rsiSeries(c, 14);
-
+    var ma20 = WBCoach.sma(c, 20), ma60 = WBCoach.sma(c, 60);
+    var boll = WBCoach.bollinger(c, 20, 2), macd = WBCoach.macd(c, 12, 26, 9), rsi = WBCoach.rsiSeries(c, 14);
     function stateVec(idx) {
       var px = c[idx];
       if (!px || !isFinite(ma60[idx]) || !isFinite(ma20[idx])) return null;
-      var bias20 = (px / ma20[idx] - 1) * 100;
-      var bias60 = (px / ma60[idx] - 1) * 100;
+      var bias20 = (px / ma20[idx] - 1) * 100, bias60 = (px / ma60[idx] - 1) * 100;
       var bUp = boll.up[idx], bDn = boll.dn[idx];
       var pctB = (bUp > bDn) ? ((px - bDn) / (bUp - bDn)) : 0.5;
       var mH = clamp((macd.hist[idx] || 0) / px * 100, -6, 6);
       var rV = isFinite(rsi[idx]) ? rsi[idx] : 50;
       var v5 = 0, v20 = 0, rSq = 0;
       for (var k = idx - 19; k <= idx; k++) {
-        v20 += (v[k] || 0);
-        if (k >= idx - 4) v5 += (v[k] || 0);
+        v20 += (v[k] || 0); if (k >= idx - 4) v5 += (v[k] || 0);
         if (k > 0 && c[k - 1] > 0) { var rr = c[k] / c[k - 1] - 1; rSq += rr * rr; }
       }
       var volR = Math.log(clamp(v20 > 0 ? ((v5 / 5) / (v20 / 20)) : 1, 0.2, 4.0));
       var rv20 = Math.sqrt(rSq / 20) * 100;
       var hi250 = px;
       for (var w = Math.max(0, idx - 249); w <= idx; w++) if (h[w] > hi250) hi250 = h[w];
-      var hiProx = hi250 > 0 ? (px / hi250) : 0.85;
-      return [bias20, bias60, rV, pctB, mH, rv20, volR, hiProx];
+      return [bias20, bias60, rV, pctB, mH, rv20, volR, hi250 > 0 ? (px / hi250) : 0.85];
     }
     function normPath20(idx) {
-      var base = c[idx - 19];
-      if (!base || base <= 0) return null;
+      var base = c[idx - 19]; if (!base || base <= 0) return null;
       var arr = new Array(20), sum = 0;
       for (var k = 0; k < 20; k++) { arr[k] = c[idx - 19 + k] / base - 1; sum += arr[k]; }
       var mean = sum / 20, sq = 0;
       for (var k2 = 0; k2 < 20; k2++) { arr[k2] -= mean; sq += arr[k2] * arr[k2]; }
-      var norm = Math.sqrt(sq);
-      if (norm < 1e-6) return null;
+      var norm = Math.sqrt(sq); if (norm < 1e-6) return null;
       for (var k3 = 0; k3 < 20; k3++) arr[k3] /= norm;
       return arr;
     }
-
-    var allStates = new Array(t0 + 1);
-    var sums = [0, 0, 0, 0, 0, 0, 0, 0], sqs = [0, 0, 0, 0, 0, 0, 0, 0], cnt = 0;
+    var allStates = new Array(t0 + 1), sums = [0,0,0,0,0,0,0,0], sqs = [0,0,0,0,0,0,0,0], cnt = 0;
     for (var ii = 65; ii <= t0; ii++) {
-      var sv = stateVec(ii);
-      allStates[ii] = sv;
-      if (sv) {
-        cnt++;
-        for (var m = 0; m < 8; m++) { sums[m] += sv[m]; sqs[m] += sv[m] * sv[m]; }
-      }
+      var sv = stateVec(ii); allStates[ii] = sv;
+      if (sv) { cnt++; for (var m = 0; m < 8; m++) { sums[m] += sv[m]; sqs[m] += sv[m] * sv[m]; } }
     }
     if (cnt < 30 || !allStates[t0]) return null;
     var muS = [], sdS = [];
-    for (var m2 = 0; m2 < 8; m2++) {
-      var mu = sums[m2] / cnt;
-      var vr = Math.max(1e-6, sqs[m2] / cnt - mu * mu);
-      muS.push(mu); sdS.push(Math.sqrt(vr));
-    }
+    for (var m2 = 0; m2 < 8; m2++) { var mu = sums[m2] / cnt; muS.push(mu); sdS.push(Math.sqrt(Math.max(1e-6, sqs[m2] / cnt - mu * mu))); }
     function stdUnit(sv) {
       var u = new Array(8), sq = 0;
       for (var m = 0; m < 8; m++) { var z = clamp((sv[m] - muS[m]) / sdS[m], -3.5, 3.5); u[m] = z; sq += z * z; }
-      var nm = Math.sqrt(sq) || 1;
-      for (var m3 = 0; m3 < 8; m3++) u[m3] /= nm;
-      return u;
+      var nm = Math.sqrt(sq) || 1; for (var m3 = 0; m3 < 8; m3++) u[m3] /= nm; return u;
     }
-
-    var curPath = normPath20(t0);
-    var curStateU = stdUnit(allStates[t0]);
+    var curPath = normPath20(t0), curStateU = stdUnit(allStates[t0]);
     if (!curPath) return null;
-
     var cands = [];
     for (var j = 65; j <= t0 - 25; j++) {
-      var svJ = allStates[j];
-      var pJ = normPath20(j);
+      var svJ = allStates[j], pJ = normPath20(j);
       if (!svJ || !pJ) continue;
-      var dotP = 0;
-      for (var kp = 0; kp < 20; kp++) dotP += curPath[kp] * pJ[kp];
-      var uJ = stdUnit(svJ);
-      var dotS = 0;
-      for (var ks = 0; ks < 8; ks++) dotS += curStateU[ks] * uJ[ks];
-      var sim = 0.55 * dotP + 0.45 * dotS;
-      cands.push({ idx: j, sim: sim, pathCorr: dotP, stateCos: dotS });
+      var dotP = 0; for (var kp = 0; kp < 20; kp++) dotP += curPath[kp] * pJ[kp];
+      var uJ = stdUnit(svJ), dotS = 0; for (var ks = 0; ks < 8; ks++) dotS += curStateU[ks] * uJ[ks];
+      cands.push({ idx: j, sim: 0.55 * dotP + 0.45 * dotS, pathCorr: dotP, stateCos: dotS });
     }
     cands.sort(function (a, b) { return b.sim - a.sim; });
-
     var top5 = [];
     for (var ci = 0; ci < cands.length && top5.length < 5; ci++) {
-      var cand = cands[ci];
-      var tooClose = false;
-      for (var ti2 = 0; ti2 < top5.length; ti2++) {
-        if (Math.abs(cand.idx - top5[ti2].idx) < 15) { tooClose = true; break; }
-      }
+      var cand = cands[ci], tooClose = false;
+      for (var ti2 = 0; ti2 < top5.length; ti2++) if (Math.abs(cand.idx - top5[ti2].idx) < 15) { tooClose = true; break; }
       if (tooClose) continue;
-      var idx = cand.idx, px0 = c[idx];
-      var curve = [];
-      for (var off = -19; off <= 20; off++) {
-        var ix = idx + off;
-        curve.push(px0 > 0 ? +((c[ix] / px0 - 1) * 100).toFixed(2) : 0);
-      }
+      var idx = cand.idx, px0 = c[idx], fwd20 = [];
+      for (var fk = 1; fk <= 20; fk++) fwd20.push(px0 > 0 ? +((c[idx + fk] / px0 - 1) * 100).toFixed(2) : 0);
       top5.push({
-        idx: idx,
-        date: d[idx],
-        sim: cand.sim,
-        simPct: +(clamp(cand.sim, 0, 0.999) * 100).toFixed(1),
-        pathPct: +(clamp(cand.pathCorr, -1, 1) * 100).toFixed(0),
-        statePct: +(clamp(cand.stateCos, -1, 1) * 100).toFixed(0),
-        curve: curve,
-        ret5: +((c[idx + 5] / px0 - 1) * 100).toFixed(2),
-        ret10: +((c[idx + 10] / px0 - 1) * 100).toFixed(2),
-        ret20: +((c[idx + 20] / px0 - 1) * 100).toFixed(2)
+        idx: idx, code: sym.code, name: sym.name || sym.code, date: d[idx],
+        sim: cand.sim, simPct: +(clamp(cand.sim, 0, 0.999) * 100).toFixed(1),
+        pathPct: +(clamp(cand.pathCorr, -1, 1) * 100).toFixed(0), statePct: +(clamp(cand.stateCos, -1, 1) * 100).toFixed(0),
+        fwd20: fwd20, ret5: fwd20[4], ret10: fwd20[9], ret20: fwd20[19]
       });
     }
-
-    var curCurve = [];
-    var curPx0 = c[t0];
-    for (var co = -19; co <= 20; co++) {
-      if (co <= 0) curCurve.push(curPx0 > 0 ? +((c[t0 + co] / curPx0 - 1) * 100).toFixed(2) : 0);
-      else curCurve.push(null);
-    }
-    var avgCurve = [];
-    for (var ao = 0; ao < 40; ao++) {
-      if (ao < 19) avgCurve.push(null);
-      else if (ao === 19) avgCurve.push(0);
-      else {
-        var sm = 0;
-        for (var k5 = 0; k5 < top5.length; k5++) sm += top5[k5].curve[ao];
-        avgCurve.push(top5.length ? +(sm / top5.length).toFixed(2) : null);
-      }
-    }
-    return { t0Date: d[t0], poolSize: t0 - 65, source: longBars.source || ('历史' + n + '日'), top5: top5, curCurve: curCurve, avgCurve: avgCurve };
+    return { t0Date: d[t0], scope: 'self', poolDesc: '本股 ' + (longBars.source || ('历史' + n + '日')) + '（有效候选 ' + (t0 - 65) + ' 日 · 严格PIT截止 T0 前25日）', top5: top5 };
   }
 
   function renderAnaloguesPanel() {
@@ -2118,12 +2238,24 @@
     var metaEl = document.getElementById('anaMeta');
     var kpiEl = document.getElementById('anaKpis');
     var tblEl = document.getElementById('anaTableWrap');
-    if (metaEl) metaEl.textContent = '正在扫描历史相似盘面…';
+    var bCross = document.getElementById('btnAnaScopeCross');
+    var bSelf = document.getElementById('btnAnaScopeSelf');
+    if (bCross) bCross.classList.toggle('on', state.analogueScope === 'cross');
+    if (bSelf) bSelf.classList.toggle('on', state.analogueScope === 'self');
+    if (metaEl) metaEl.textContent = state.analogueScope === 'cross' ? '正在扫描同市场 5 年全池盘面…' : '正在扫描本股 5 年历史盘面…';
 
-    var myCode = state.sym.code;
-    fetchLongHistoryForAnalogues(state.sym, state.dailyBars).then(function (longBars) {
-      if (!state.sym || state.sym.code !== myCode || !state.analogueOpen) return;
-      var res = findTop5Analogues(longBars, targetDt);
+    var myCode = state.sym.code, myMkt = state.sym.mkt || 'US', myScope = state.analogueScope;
+    var pRes = (myScope === 'cross')
+      ? loadCrossStockAnalogueBin(myMkt).then(function (pack) {
+          if (pack) return findTop5CrossStockAnalogues(myMkt, state.dailyBars, targetDt, pack.meta, pack.buf);
+          return fetchLongHistoryForAnalogues(state.sym, state.dailyBars).then(function (lb) { return findTop5SelfAnalogues(lb, targetDt, state.sym); });
+        })
+      : fetchLongHistoryForAnalogues(state.sym, state.dailyBars).then(function (lb) { return findTop5SelfAnalogues(lb, targetDt, state.sym); });
+
+    pRes.then(function (res) {
+      if (!state.sym || state.sym.code !== myCode || !state.analogueOpen || state.analogueScope !== myScope) return;
+      state.lastAnalogues = res;
+      renderDailyChart(); // Immediately project Top-5 + Mean trajectory onto the right side of Daily K-line!
       if (!res || !res.top5.length) {
         if (metaEl) metaEl.textContent = '历史样本不足（需至少 95 个交易日）';
         if (kpiEl) kpiEl.innerHTML = '';
@@ -2136,7 +2268,7 @@
       var a5 = avg('ret5'), a10 = avg('ret10'), a20 = avg('ret20');
       var w5 = win('ret5'), w10 = win('ret10'), w20 = win('ret20');
       var aSim = avg('simPct');
-      if (metaEl) metaEl.textContent = '样本池：' + res.source + '（有效候选 ' + res.poolSize + ' 日 · 严格 PIT 截止 ' + res.t0Date + ' 前 25 日）';
+      if (metaEl) metaEl.textContent = res.poolDesc;
       if (kpiEl) {
         kpiEl.innerHTML =
           '<div class="ana-kpi"><div class="k">Top-5 平均相似度</div><div class="v" style="color:var(--blue)">' + aSim.toFixed(1) + '%</div></div>' +
@@ -2144,81 +2276,18 @@
           '<div class="ana-kpi"><div class="k">后续 T+10 胜率 / 均值</div><div class="v" style="color:' + (a10 >= 0 ? ud.up : ud.dn) + '">' + w10.toFixed(0) + '% · ' + fmtSgn(a10, 2, '%') + '</div></div>' +
           '<div class="ana-kpi"><div class="k">后续 T+20 胜率 / 均值</div><div class="v" style="color:' + (a20 >= 0 ? ud.up : ud.dn) + '">' + w20.toFixed(0) + '% · ' + fmtSgn(a20, 2, '%') + '</div></div>';
       }
-
       var palette = ['#f59e0b', '#10b981', '#a855f7', '#ec4899', '#06b6d4'];
-      var xLbls = [];
-      for (var xi = -19; xi <= 20; xi++) xLbls.push(xi === 0 ? 'T0' : (xi > 0 ? ('T+' + xi) : ('T' + xi)));
-      var dark = isDark();
-      var ink = dark ? '#d8dee9' : '#3d4750';
-      var split = dark ? 'rgba(255,255,255,.08)' : 'rgba(16,20,24,.07)';
-
-      var series = top5.map(function (it, idx) {
-        return {
-          name: '#' + (idx + 1) + ' ' + it.date + ' (' + it.simPct + '%)',
-          type: 'line',
-          data: it.curve,
-          showSymbol: false,
-          smooth: 0.15,
-          lineStyle: { width: 1.6, color: palette[idx % palette.length], opacity: 0.72 },
-          itemStyle: { color: palette[idx % palette.length] }
-        };
-      });
-      series.push({
-        name: '5盘面后续均值 (T0→T+20)',
-        type: 'line',
-        data: res.avgCurve,
-        showSymbol: false,
-        smooth: 0.15,
-        lineStyle: { width: 2.8, type: 'dashed', color: dark ? '#f8fafc' : '#0f172a' },
-        itemStyle: { color: dark ? '#f8fafc' : '#0f172a' },
-        z: 8
-      });
-      series.push({
-        name: '当前盘面 (' + res.t0Date + ')',
-        type: 'line',
-        data: res.curCurve,
-        showSymbol: false,
-        smooth: 0.12,
-        lineStyle: { width: 3.2, color: '#2563eb' },
-        itemStyle: { color: '#2563eb' },
-        markLine: {
-          silent: true, symbol: 'none',
-          lineStyle: { type: 'dashed', color: '#2563eb', width: 1.4 },
-          label: { formatter: 'T0 截点', color: '#2563eb', fontSize: 10.5, fontWeight: 700 },
-          data: [{ xAxis: 19 }, { yAxis: 0, lineStyle: { type: 'dotted', color: dark ? 'rgba(255,255,255,.25)' : 'rgba(15,23,42,.25)' }, label: { show: false } }]
-        },
-        z: 10
-      });
-
-      var ch = getChart('chartAnalogues');
-      if (ch) {
-        ch.setOption({
-          animation: false,
-          tooltip: {
-            trigger: 'axis',
-            backgroundColor: dark ? 'rgba(15,23,42,.95)' : 'rgba(255,255,255,.96)',
-            borderColor: dark ? '#334155' : '#cbd5e1',
-            textStyle: { color: ink, fontSize: 11.5 },
-            valueFormatter: function (v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : ((v >= 0 ? '+' : '') + Number(v).toFixed(2) + '%'); }
-          },
-          legend: { top: 0, left: 0, textStyle: { color: ink, fontSize: 10.5 }, itemWidth: 14, itemHeight: 8 },
-          grid: { left: 50, right: 18, top: 44, bottom: 26 },
-          xAxis: { type: 'category', data: xLbls, axisLabel: { color: ink, fontSize: 10.5, interval: 4 }, axisLine: { lineStyle: { color: split } } },
-          yAxis: { type: 'value', axisLabel: { color: ink, fontSize: 10.5, formatter: '{value}%' }, splitLine: { lineStyle: { color: split } } },
-          series: series
-        }, true);
-        setTimeout(function () { try { ch.resize(); } catch (e) {} }, 40);
-      }
-
       if (tblEl) {
         tblEl.innerHTML =
           '<table class="ana-tbl"><thead><tr>' +
-          '<th>排名 &amp; 历史截点 T0</th><th>综合相似度</th><th>路径相关 / 指标共振</th><th>后续 T+5</th><th>后续 T+10</th><th>后续 T+20</th>' +
+          '<th>排名 &amp; 相似标的</th><th>历史截点 T0</th><th>综合相似度</th><th>路径 / 指标</th><th>后续 T+5</th><th>后续 T+10</th><th>后续 T+20</th>' +
           '</tr></thead><tbody>' +
           top5.map(function (it, idx) {
             var c5 = it.ret5 >= 0 ? ud.up : ud.dn, c10 = it.ret10 >= 0 ? ud.up : ud.dn, c20 = it.ret20 >= 0 ? ud.up : ud.dn;
+            var nmTxt = (it.name && it.name !== it.code) ? (' ' + it.name) : '';
             return '<tr>' +
-              '<td><span class="ana-dot" style="background:' + palette[idx % palette.length] + '"></span><b>#' + (idx + 1) + ' · ' + it.date + '</b></td>' +
+              '<td><span class="ana-dot" style="background:' + palette[idx % palette.length] + '"></span><b>#' + (idx + 1) + ' ' + it.code + '</b><span style="color:var(--ink2)">' + nmTxt + '</span></td>' +
+              '<td><b>' + it.date + '</b></td>' +
               '<td><b style="color:var(--blue)">' + it.simPct + '%</b></td>' +
               '<td style="color:var(--ink2)">路径 ' + it.pathPct + '% · 指标 ' + it.statePct + '%</td>' +
               '<td style="color:' + c5 + ';font-weight:700">' + fmtSgn(it.ret5, 2, '%') + '</td>' +
@@ -2405,7 +2474,7 @@
     }
 
     document.getElementById('qName').textContent = '正在并行拉取 ' + sym.name + ' (' + sym.code + ') 实时行情…';
-    state.quote = null; state.dailyBars = null; state.liveIntraSess = null; state.intraSess = null; state.intraSessions = null; state.lastDailyEval = null; state.lastIntraEval = null;
+    state.quote = null; state.dailyBars = null; state.lastAnalogues = null; state.liveIntraSess = null; state.intraSess = null; state.intraSessions = null; state.lastDailyEval = null; state.lastIntraEval = null;
 
     // Launch ALL 4 streams 100% IN PARALLEL (incl. local 60D 5m history for v4.1 Past-10D memory!)
     var pQuote = fetchTencentQuoteJSONP(sym.qtCands || sym.txCands);
@@ -3079,15 +3148,22 @@
         anaPanel.classList.toggle('open', state.analogueOpen);
         btnAna.classList.toggle('on', state.analogueOpen);
         if (state.analogueOpen) renderAnaloguesPanel();
+        else { state.lastAnalogues = null; renderDailyChart(); }
       };
     }
     if (btnAnaClose && anaPanel && btnAna) {
       btnAnaClose.onclick = function () {
         state.analogueOpen = false;
+        state.lastAnalogues = null;
         anaPanel.classList.remove('open');
         btnAna.classList.remove('on');
+        renderDailyChart();
       };
     }
+    var btnScopeCross = document.getElementById('btnAnaScopeCross');
+    var btnScopeSelf = document.getElementById('btnAnaScopeSelf');
+    if (btnScopeCross) btnScopeCross.onclick = function () { state.analogueScope = 'cross'; renderAnaloguesPanel(); };
+    if (btnScopeSelf) btnScopeSelf.onclick = function () { state.analogueScope = 'self'; renderAnaloguesPanel(); };
     var dNow = document.getElementById('btnDailyScrubNow');
     if (dNow) {
       dNow.onclick = function () {
