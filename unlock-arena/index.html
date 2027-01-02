@@ -19,13 +19,13 @@
 .clue .cl{font-size:10.5px;color:var(--ink3);font-weight:700}
 .clue .cv{font-size:13.5px;font-weight:800;margin-top:2px;color:var(--ink);font-variant-numeric:tabular-nums}
 .clue .cs{font-size:10.5px;color:var(--ink3);margin-top:1px}
-.act-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
-@media(max-width:760px){.act-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.act-btn{padding:12px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;text-align:center;transition:.14s;font:inherit}
-.act-btn:hover:not(:disabled){transform:translateY(-1px);border-color:var(--blue)}
-.act-btn:disabled{opacity:.55;cursor:not-allowed}
-.act-btn .at{font-size:14px;font-weight:800}
-.act-btn .as{font-size:11px;color:var(--ink3);margin-top:3px}
+.ua-wrap .act-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+@media(max-width:900px){.ua-wrap .act-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ua-wrap .act-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;height:auto;min-height:66px;padding:12px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;text-align:center;transition:.14s;font:inherit;white-space:normal;line-height:1.35;min-width:0;overflow-wrap:break-word}
+.ua-wrap .act-btn:hover:not(:disabled){transform:translateY(-1px);border-color:var(--blue)}
+.ua-wrap .act-btn:disabled{opacity:.55;cursor:not-allowed}
+.ua-wrap .act-btn .at{font-size:14px;font-weight:800;white-space:normal}
+.ua-wrap .act-btn .as{font-size:11px;color:var(--ink3);margin-top:4px;white-space:normal}
 .act-S{border-color:rgba(18,135,74,.45)}
 .act-A{border-color:rgba(16,185,129,.40)}
 .act-B{border-color:rgba(217,119,6,.40)}
@@ -54,7 +54,7 @@
 <script src="../shared/vendor/echarts.min.js"></script>
 <script src="../shared/unified-echarts.js?v=2"></script>
 <script src="../shared/game-account.js"></script>
-<script src="../shared/game-coach.js?v=9"></script>
+<script src="../shared/game-coach.js?v=60"></script>
 </head>
 <body data-theme-control="1" data-color-control="1">
 
@@ -107,6 +107,6 @@
 </div>
 
 <script src="../colorscheme.js"></script>
-<script src="./app.js?v=1"></script>
+<script src="./app.js?v=60"></script>
 </body>
 </html>

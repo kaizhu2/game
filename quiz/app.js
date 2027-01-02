@@ -45,7 +45,7 @@
     var preC = closeAll.slice(0, WIN);
     var pT0 = closeAll[WIN - 1], pEnd = closeAll[WIN + fwd - 1];
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
-    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + fwd - 1, { market: it.m });
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, WIN - 1, WIN + fwd - 1, { market: it.m, asOfDt: dtAll[WIN - 1] });
 
     state.round = {
       it: it, fwd: fwd, hzLbl: fwd === 20 ? '1个月 (20D)' : '3个月 (60D)',
@@ -89,7 +89,7 @@
     for (var i = 0; i < WIN + fwd; i++) {
       xLbls.push(state.revealed ? r.dtAll[i].slice(2) : (i < WIN ? ('D' + (i + 1)) : ('+' + (i - WIN + 1) + 'D')));
     }
-    var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
+    var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill('-'));
     var amtVis = r.amtAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
 
     var markLines = [
@@ -239,6 +239,12 @@
     });
     window.addEventListener('desk-theme-change', function () { renderRound(); renderStats(); });
     window.addEventListener('desk-updown-change', function () { renderRound(); renderStats(); });
+    window.addEventListener('wbcoach-models-ready', function () {
+      if (state.round && !state.revealed) {
+        state.round.setup = WBCoach.analyzeSetup(state.round.ohlcAll, state.round.volAll, WIN - 1, WIN + state.round.fwd - 1, { market: state.round.it.m, asOfDt: state.round.dtT0 });
+        WBCoach.refreshHintDrawer('indBar', state.round.setup);
+      }
+    });
     window.addEventListener('wbgame-account-change', renderStats);
   }
 

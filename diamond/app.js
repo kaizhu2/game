@@ -108,7 +108,7 @@
     }
     state.metrics.trendFollow = Math.round((state.metrics.bullHold + state.metrics.bearCut) / 2);
 
-    var exitSetup = WBCoach.analyzeSetup(r.ohlc, r.vols, exitIdx, RUN - 1, { market: r.it.m });
+    var exitSetup = WBCoach.analyzeSetup(r.ohlc, r.vols, exitIdx, RUN - 1, { market: r.it.m, asOfDt: r.dts[exitIdx] });
     var eloRes = WBGame.recordResult({
       gameId: 'diamond', win: win, score: win ? 0.92 : 0.15, pnl: myRoi,
       skills: ['trend', 'risk'],
@@ -166,7 +166,7 @@
 
     var visLen = state.exited ? RUN : state.step + 1;
     var xL = r.dts.map(function (d, i) { return state.exited ? d.slice(2) : ('D' + (i + 1)); });
-    var ohlcVis = r.ohlc.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null));
+    var ohlcVis = r.ohlc.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill('-'));
     var amtVis = r.amts.slice(0, visLen).concat(state.exited ? [] : new Array(RUN - visLen).fill(null));
     var markLines = [{ yAxis: 100, lineStyle: { type: 'dashed', color: '#d97706' }, label: { formatter: '买入成本 100', color: '#d97706', fontSize: 10 } }];
     if (state.exitStep !== null) {
@@ -210,8 +210,9 @@
     document.getElementById('btnNext').onclick = pickRound;
     window.addEventListener('desk-theme-change', render);
     window.addEventListener('desk-updown-change', render);
+    window.addEventListener('wbcoach-models-ready', render);
     WBCoach.mountIndicatorBar('indBar', state.ind, render, {
-      getSetup: function () { return state.round ? WBCoach.analyzeSetup(state.round.ohlc, state.round.vols, state.step, undefined, { market: state.round.it.m }) : null; }
+      getSetup: function () { return state.round ? WBCoach.analyzeSetup(state.round.ohlc, state.round.vols, state.step, undefined, { market: state.round.it.m, asOfDt: state.round.dts[state.step] }) : null; }
     });
 
     WBGame.fetchAllDaily().then(function (res) {

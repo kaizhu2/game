@@ -247,9 +247,11 @@ function runPage(dir, qs) {
   }
 })();
 """
-        r13 = subprocess.run(["node", "-e", e2e_js], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), capture_output=True, text=True, timeout=30)
-        if r13.returncode != 0:
-            failures.append("Gate13(E2E chart render): %s" % (r13.stderr.strip() or r13.stdout.strip())[:240])
+        p13 = subprocess.Popen(["node", "-e", e2e_js], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out13, err13 = p13.communicate(timeout=30)
+        if p13.returncode != 0:
+            msg13 = (err13.decode("utf-8", "replace").strip() or out13.decode("utf-8", "replace").strip())[:240]
+            failures.append("Gate13(E2E chart render): %s" % msg13)
 
     if failures:
         print("GAME AUDIT FAILED (%d issues):" % len(failures))

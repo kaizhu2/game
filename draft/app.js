@@ -134,26 +134,9 @@
     var hotPre = r.fList[0], coldPre = r.fList[r.fList.length - 1];
     var reversed = hotPre.fwdAct < -1.5;
 
+    state.lastResult = { myTot: myTot, myCurve: myCurve, ewCurve: ewCurve, bestF: bestF, bestCurve: bestCurve };
     document.getElementById('chartRes').style.display = 'block';
-    var dark = isDark(), ink = dark ? '#cbd5e1' : '#334155', split = dark ? 'rgba(148,163,184,0.16)' : '#eef2f7';
-    var chR = getChart('chartRes');
-    if (chR) {
-      var xF = [];
-      for (var i = 0; i <= FWD; i++) xF.push(r.dates[r.t0 + i].slice(2));
-      chR.setOption({
-        backgroundColor: 'transparent',
-        legend: { top: 0, textStyle: { color: ink, fontSize: 11 } },
-        tooltip: { trigger: 'axis' },
-        grid: { left: 50, right: 20, top: 38, bottom: 28 },
-        xAxis: { type: 'category', data: xF, axisLabel: { color: ink, fontSize: 10.5 } },
-        yAxis: { type: 'value', scale: true, name: 'T0=100', axisLabel: { color: ink, fontSize: 10.5 }, splitLine: { lineStyle: { color: split } } },
-        series: [
-          { name: '你的选秀组合 (' + fmtSgn(myTot) + ')', type: 'line', data: myCurve, showSymbol: false, lineStyle: { width: 3.2, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } },
-          { name: '全市场等权基准 (' + fmtSgn(r.ewFwd) + ')', type: 'line', data: ewCurve, showSymbol: false, lineStyle: { width: 2.2, type: 'dashed', color: '#2b5f8a' }, itemStyle: { color: '#2b5f8a' } },
-          { name: '当季冠军: ' + bestF.name + ' (' + fmtSgn(bestF.fwdTot) + ')', type: 'line', data: bestCurve, showSymbol: false, lineStyle: { width: 1.8, type: 'dotted', color: '#12874a' }, itemStyle: { color: '#12874a' } }
-        ]
-      }, true);
-    }
+    renderResultChart();
 
     WBCoach.renderCoach('coachBox', {
       win: win,
@@ -177,6 +160,29 @@
     renderPicker();
     renderStats();
     document.getElementById('btnNext').style.display = 'inline-block';
+  }
+
+  function renderResultChart() {
+    var r = state.round, res = state.lastResult;
+    if (!r || !res || !state.revealed) return;
+    var dark = isDark(), ink = dark ? '#cbd5e1' : '#334155', split = dark ? 'rgba(148,163,184,0.16)' : '#eef2f7';
+    var chR = getChart('chartRes');
+    if (!chR) return;
+    var xF = [];
+    for (var i = 0; i <= FWD; i++) xF.push(r.dates[r.t0 + i].slice(2));
+    chR.setOption({
+      backgroundColor: 'transparent',
+      legend: { top: 0, textStyle: { color: ink, fontSize: 11 } },
+      tooltip: { trigger: 'axis' },
+      grid: { left: 50, right: 20, top: 38, bottom: 28 },
+      xAxis: { type: 'category', data: xF, axisLabel: { color: ink, fontSize: 10.5 } },
+      yAxis: { type: 'value', scale: true, name: 'T0=100', axisLabel: { color: ink, fontSize: 10.5 }, splitLine: { lineStyle: { color: split } } },
+      series: [
+        { name: '你的选秀组合 (' + fmtSgn(res.myTot) + ')', type: 'line', data: res.myCurve, showSymbol: false, lineStyle: { width: 3.2, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } },
+        { name: '全市场等权基准 (' + fmtSgn(r.ewFwd) + ')', type: 'line', data: res.ewCurve, showSymbol: false, lineStyle: { width: 2.2, type: 'dashed', color: '#2b5f8a' }, itemStyle: { color: '#2b5f8a' } },
+        { name: '当季冠军: ' + res.bestF.name + ' (' + fmtSgn(res.bestF.fwdTot) + ')', type: 'line', data: res.bestCurve, showSymbol: false, lineStyle: { width: 1.8, type: 'dotted', color: '#12874a' }, itemStyle: { color: '#12874a' } }
+      ]
+    }, true);
   }
 
   function render() {
@@ -207,6 +213,7 @@
     }
     renderPicker();
     renderStats();
+    if (state.revealed) renderResultChart();
     document.getElementById('btnNext').style.display = state.revealed ? 'inline-block' : 'none';
   }
 

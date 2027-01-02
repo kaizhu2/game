@@ -25,7 +25,7 @@
     return pairs;
   }
 
-  function buildLeg(it, st, idxs, t0Idx) {
+  function buildLeg(it, st, idxs, t0Idx, asOfDt) {
     var base = st.c[idxs[t0Idx]];
     var ohlc = [], closes = [], amts = [], vols = [];
     for (var j = 0; j < idxs.length; j++) {
@@ -36,7 +36,7 @@
       amts.push(Math.round(st.c[k] * (st.v[k] || 0)));
     }
     var preC = closes.slice(0, t0Idx + 1);
-    var setup = WBCoach.analyzeSetup(ohlc, vols, t0Idx, closes.length - 1, { market: it.m });
+    var setup = WBCoach.analyzeSetup(ohlc, vols, t0Idx, closes.length - 1, { market: it.m, asOfDt: asOfDt });
     var rv = state.rvMap[it.c] || {};
     var peak = Math.max.apply(null, preC), trough = Math.min.apply(null, preC);
     return {
@@ -66,8 +66,8 @@
       var s = 40 + Math.floor(Math.random() * Math.max(1, pairs.length - PRE - fwd - 45));
       var slice = pairs.slice(s, s + PRE + fwd + 1);
       var dts = slice.map(function (p) { return p[0]; });
-      var legA = buildLeg(a, state.stocks[a.c], slice.map(function (p) { return p[1]; }), PRE);
-      var legB = buildLeg(b, state.stocks[b.c], slice.map(function (p) { return p[2]; }), PRE);
+      var legA = buildLeg(a, state.stocks[a.c], slice.map(function (p) { return p[1]; }), PRE, dts[PRE]);
+      var legB = buildLeg(b, state.stocks[b.c], slice.map(function (p) { return p[2]; }), PRE, dts[PRE]);
       if (Math.abs(legA.fwd - legB.fwd) < minSpread) continue;
 
       state.round = { sec: a.s, mkt: a.m, fwd: fwd, hzLbl: fwd === 20 ? '1个月 (20D)' : '3个月 (60D)', dts: dts, dtT0: dts[PRE], dtEnd: dts[PRE + fwd], A: legA, B: legB };
@@ -96,7 +96,7 @@
     if (!ch) return;
     var visN = state.revealed ? PRE + fwd + 1 : PRE + 1;
     var xLbls = dts.map(function (d, i) { return state.revealed ? d.slice(2) : (i <= PRE ? ('D' + (i + 1)) : ('+' + (i - PRE) + 'D')); });
-    var ohlcVis = obj.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
+    var ohlcVis = obj.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill('-'));
     var amtVis = obj.amts.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
     var markLines = [
       { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.5 }, label: { formatter: 'T0', color: '#3b82f6', fontSize: 10 } }

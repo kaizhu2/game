@@ -117,19 +117,28 @@
     return (m.length === 2 && !isNaN(m[0]) && !isNaN(m[1][0])) ? (Number(m[0]) * 10 + Number(m[1][0])) : 0;
   }
 
-  function qEndPlus60ISO(qk) {
+  function qEndPlusDaysISO(qk, lagDays) {
     var yr = Math.floor(qk / 10), q = qk % 10;
     var md = q === 1 ? '-03-31' : (q === 2 ? '-06-30' : (q === 3 ? '-09-30' : '-12-31'));
-    return shiftDaysISO(yr + md, 60);
+    return shiftDaysISO(yr + md, lagDays);
   }
-  function getPitFa(mkt, code, curP, t0Dt) {
+  function getPitFa(mkt, code, curP, t0Dt, ernRows) {
     var rec = state.faMap[mkt] && state.faMap[mkt][code];
     var ck = qKey(curP);
     if (!rec || !rec.q || !ck || !t0Dt) return null;
+    var qAnn = {};
+    (ernRows || []).forEach(function (er) {
+      var ek = er && er.p ? qKey(er.p) : 0;
+      if (ek && er.d) qAnn[ek] = String(er.d).slice(0, 10);
+    });
+    var faLag = mkt === 'US' ? 45 : 91;
     var idx = -1;
     for (var i = 0; i < rec.q.length; i++) {
       var qk = qKey(rec.q[i]);
-      if (qk < ck && qEndPlus60ISO(qk) <= t0Dt) idx = i;
+      if (qk < ck) {
+        var ann = qAnn[qk];
+        if ((ann && ann < t0Dt) || (!ann && qEndPlusDaysISO(qk, faLag) <= t0Dt)) idx = i;
+      }
     }
     if (idx < 1) return null;
     var a = rec.roe;
@@ -151,12 +160,12 @@
       amts.push(Math.round(st.c[j] * (st.v[j] || 0)));
       dts.push(st.d[j]);
     }
-    var setup = WBCoach.analyzeSetup(ohlc, vols, PRE, PRE + FWD, { market: ev.m });
+    var setup = WBCoach.analyzeSetup(ohlc, vols, PRE, PRE + FWD, { market: ev.m, asOfDt: dts[PRE] });
     var pitIv = getPitIv(ev.c, dts[PRE]);
     var pitEeo = getPitEeo(ev.m, ev.c, dts[PRE]);
     var pitOvdv = getPitOvdv(ev.m, ev.c, dts[PRE]);
     var pitSi = getPitSi(ev.m, ev.c, dts[PRE]);
-    var pitFa = getPitFa(ev.m, ev.c, ev.p, dts[PRE]);
+    var pitFa = getPitFa(ev.m, ev.c, ev.p, dts[PRE], state.ernMap && state.ernMap[ev.c]);
     var ernOpts = {
       market: ev.m, histErnMove: ev.histErnMove, lagR1w: ev.lagR1w,
       iv30: pitIv ? pitIv.iv30 : null, ivChg4w: pitIv ? pitIv.ivChg4w : null, ivPct1y: pitIv ? pitIv.ivPct1y : null,
@@ -215,7 +224,7 @@
       { l: 'T0 期权隐波与曲面 (PIT)', v: optVal, s: optSub },
       { l: 'T0 卖方一致预期 (PIT月末)', v: eeoVal, s: eeoSub, col: (ep && ep.tpRev1m !== null && ep.tpRev1m >= 5) ? ud.dn : ((ep && ep.tpUpside !== null && ep.tpUpside >= 15) ? ud.up : '') },
       { l: 'Wilder RSI(14) / BOLL %B', v: (stp.rsi0 !== null ? stp.rsi0.toFixed(1) : '—') + ' / ' + (stp.pctB !== null ? stp.pctB.toFixed(2) : '—'), s: stp.bollLabel + ' · ' + stp.macdCross + ' · ' + stp.candlePat },
-      { l: 'v4.9.1 五维严格PIT财报模型', v: ep ? ('波动 ' + ep.volLabel.slice(0, 2) + ' (±' + ep.avgAbs5d.toFixed(1) + '%) · T+1 ' + ep.dirLabel.slice(0, 2) + ' · T+5 ' + ep.dir5Label.slice(0, 2)) : '模型加载中…', s: ep ? ('≥8%大波动 ' + ep.big8Prob.toFixed(0) + '% · OOS波动 +0.384 / T+1 +0.122 / T+5 +0.056（含SI/FA真实披露延迟）' + (ep.alert ? ' · ' + ep.alert.tag : '')) : '纯PIT量价+波动+期权+卖方预期模型', col: ep ? (ep.volQ >= 5 ? '#d97706' : (ep.dirTone === 'bull' ? ud.up : (ep.dirTone === 'bear' ? ud.dn : ''))) : '' },
+      { l: 'v6.0 五维严格PIT财报模型', v: ep ? ('波动 ' + ep.volLabel.slice(0, 2) + ' (±' + ep.avgAbs5d.toFixed(1) + '%) · T+1 ' + ep.dirLabel.slice(0, 2) + ' · T+5 ' + ep.dir5Label.slice(0, 2)) : '模型加载中…', s: ep ? ('≥8%大波动 ' + ep.big8Prob.toFixed(0) + '% · OOS波动 +' + ep.oosIcVol.toFixed(3) + ' / T+1 +' + ep.oosIc1d.toFixed(3) + ' / T+5 +' + ep.oosIc5d.toFixed(3) + '（IS锁分位+分级滞后）' + (ep.alert ? ' · ' + ep.alert.tag : '')) : '纯PIT量价+波动+期权+卖方预期模型', col: ep ? (ep.volQ >= 5 ? '#d97706' : (ep.dirTone === 'bull' ? ud.up : (ep.dirTone === 'bear' ? ud.dn : ''))) : '' },
       { l: '当季 EPS 同比 / 20D漂移', v: state.revealed ? fmtSgn(r.yoy) : '🔒 揭晓后公布', s: state.revealed ? ('绩后 20D PEAD 漂移 ' + fmtSgn(r.r20dFwd) + ' · T0 ±1σ走廊 ±' + r.pitBand5d.toFixed(1) + '%') : ('T0 1σ 5日波动走廊 ±' + r.pitBand5d.toFixed(1) + '%（下注前未知业绩）') }
     ];
     document.getElementById('clueGrid').innerHTML = clues.map(function (c) {
@@ -224,7 +233,7 @@
 
     var visN = state.revealed ? PRE + FWD + 1 : PRE + 1;
     var xLbls = r.dts.map(function (d, i) { return state.revealed ? d.slice(2) : (i < PRE ? ('T-' + (PRE - i) + 'D') : (i === PRE ? 'T0 财报日' : ('T+' + (i - PRE) + 'D'))); });
-    var ohlcVis = r.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
+    var ohlcVis = r.ohlc.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill('-'));
     var amtVis = r.amts.slice(0, visN).concat(state.revealed ? [] : new Array(FWD).fill(null));
     var markLines = [
       { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '财报公告日 T0', color: '#3b82f6', fontSize: 10.5 } },
@@ -281,9 +290,9 @@
       eloDelta: eloRes.delta, eloNow: eloRes.elo, tierName: eloRes.tier.name, desCode: r.c,
       summary: r.n + ' 于 ' + r.d + ' 发布 ' + r.p + ' 财报，EPS 同比 ' + fmtSgn(r.yoy) + '，次日开盘跳空 <b>' + fmtSgn(r.gap1) + '</b>，公告后 5D 涨跌 <b>' + fmtSgn(r.r5dFwd) + '</b>（' + (brokeBand ? '突破' : '落在') + ' T0 ±' + r.pitBand5d + '% 历史波动走廊内），后续 20D 漂移 <b>' + fmtSgn(r.r20dFwd) + '</b>。' + (sellNews ? '这是典型的「业绩正增长但利好出尽见光死」！' : ''),
       logic: [
-        '<b>① 量价拥挤与波动脉冲（决定次日 T+1 胜率）</b>：财报前 60D 涨跌 ' + fmtSgn(r.r3mPre) + '、前 5 日 ' + fmtSgn(r.r1wPre) + '，短期波动脉冲 RV5/20=' + (r.ernPre ? r.ernPre.rv5_20 + 'x' : '—') + (r.ernPre && r.ernPre.hasIv ? ('，PIT 期权 IV30=' + r.ernPre.iv30 + '%、方差溢价 VRP=' + (r.ernPre.vrp >= 0 ? '+' : '') + r.ernPre.vrp + '%') : '') + '。实证表明：绩前量能拥挤 + 短期波动/VRP 激增时（Q1 组），2026 OOS 次日下跌胜率高达 <b>62.6%</b>（均跌 -1.77%），最易触发「见光死」。',
-        '<b>② 卖方一致预期与期权偏度（决定绩后 5 日修复还是杀估值）</b>：' + (r.ernPre && r.ernPre.hasEeo ? ('T0 上月末卖方目标价隐含空间 <b>' + (r.ernPre.tpUpside !== null ? fmtSgn(r.ernPre.tpUpside) : '—') + '</b>、绩前 1M 目标价变动 <b>' + (r.ernPre.tpRev1m !== null ? fmtSgn(r.ernPre.tpRev1m) : '—') + '</b>、买入占比 ' + (r.ernPre.buyRat !== null ? r.ernPre.buyRat + '%' : '—') + '、前瞻 PE ' + (r.ernPre.fwdPe !== null ? r.ernPre.fwdPe + 'x' : '—') + '。') : '本标的暂无月度一致预期覆盖。') + (r.ernPre && r.ernPre.optSk !== null ? (' 期权偏度 Skew=' + (r.ernPre.optSk >= 0 ? '+' : '') + r.ernPre.optSk + '%、PCR=' + (r.ernPre.optPcr || '—') + '。') : '') + '卖方临门突击抬目标价（3期稳定负 IC）往往抬高预期门槛导致 5 日回吐；反之厚折价空间 + 高防守偏度更易出现正向修复。',
-        '<b>③ v4.9.1 五维波动预警（含SI/FA披露延迟） &amp; 公告后 PEAD 漂移</b>：' + (r.ernPre ? ('本局 T0 波动模型判定 <b>' + r.ernPre.volLabel + '</b>（预期 5D 均幅 ±' + r.ernPre.avgAbs5d.toFixed(1) + '%、≥8%大波动概率 ' + r.ernPre.big8Prob.toFixed(0) + '%，驱动：' + (r.ernPre.volDrivers || '均衡') + '），实际 5D 振幅 <b>' + Math.abs(r.r5dFwd).toFixed(1) + '%</b>；T+1 判定 <b>' + r.ernPre.dirLabel + '</b>，T+5 判定 <b>' + r.ernPre.dir5Label + '</b>。') : '') + ' 与其赌财报前未知开奖，机构更看重公告次日（跳空 ' + fmtSgn(r.gap1) + '、量比 ' + (r.vrPost1 || '—') + 'x）是否突破 ±' + r.pitBand5d + '% 波动走廊且 3 日不补缺，顺势跟踪后续 20D PEAD 漂移（本次 ' + fmtSgn(r.r20dFwd) + '）。'
+        '<b>① 量价拥挤与波动脉冲（决定次日 T+1 胜率）</b>：财报前 60D 涨跌 ' + fmtSgn(r.r3mPre) + '、前 5 日 ' + fmtSgn(r.r1wPre) + '，短期波动脉冲 RV5/20=' + (r.ernPre ? r.ernPre.rv5_20 + 'x' : '—') + (r.ernPre && r.ernPre.hasIv ? ('，PIT 期权 IV30=' + r.ernPre.iv30 + '%、方差溢价 VRP=' + (r.ernPre.vrp >= 0 ? '+' : '') + r.ernPre.vrp + '%') : '') + '。v6.0 实证表明：绩前量能拥挤 + 短期波动/VRP 激增时（IS 锁定 Q1 组），2026 OOS 次日下跌胜率达 <b>61.9%</b>（均跌 -1.55%，vs Q5 均涨 +1.47%），最易触发「见光死」。',
+        '<b>② 卖方一致预期与期权偏度（决定绩后 5 日修复还是杀估值）</b>：' + (r.ernPre && r.ernPre.hasEeo ? ('T0 上月末卖方目标价隐含空间 <b>' + (r.ernPre.tpUpside !== null ? fmtSgn(r.ernPre.tpUpside) : '—') + '</b>、绩前 1M 目标价变动 <b>' + (r.ernPre.tpRev1m !== null ? fmtSgn(r.ernPre.tpRev1m) : '—') + '</b>、买入占比 ' + (r.ernPre.buyRat !== null ? r.ernPre.buyRat + '%' : '—') + '、前瞻 PE ' + (r.ernPre.fwdPe !== null ? r.ernPre.fwdPe + 'x' : '—') + '。') : '本标的暂无月度一致预期覆盖。') + (r.ernPre && r.ernPre.optSk !== null ? (' 期权偏度 Skew=' + (r.ernPre.optSk >= 0 ? '+' : '') + r.ernPre.optSk + '%、PCR=' + (r.ernPre.optPcr || '—') + '。') : '') + '卖方临门突击抬目标价往往抬高预期门槛导致 5 日回吐；反之厚折价空间 + 高防守偏度 + ROE 改善更易出现正向修复。',
+        '<b>③ v6.0 五维波动预警（含美45d/港A91d分级披露延迟） &amp; 公告后 PEAD 漂移</b>：' + (r.ernPre ? ('本局 T0 波动模型判定 <b>' + r.ernPre.volLabel + '</b>（预期 5D 均幅 ±' + r.ernPre.avgAbs5d.toFixed(1) + '%、≥8%大波动概率 ' + r.ernPre.big8Prob.toFixed(0) + '%，驱动：' + (r.ernPre.volDrivers || '均衡') + '），实际 5D 振幅 <b>' + Math.abs(r.r5dFwd).toFixed(1) + '%</b>；T+1 判定 <b>' + r.ernPre.dirLabel + '</b>，T+5 判定 <b>' + r.ernPre.dir5Label + '</b>。') : '') + ' 与其赌财报前未知开奖，机构更看重公告次日（跳空 ' + fmtSgn(r.gap1) + '、量比 ' + (r.vrPost1 || '—') + 'x）是否突破 ±' + r.pitBand5d + '% 波动走廊且 3 日不补缺，顺势跟踪后续 20D PEAD 漂移（本次 ' + fmtSgn(r.r20dFwd) + '）。'
       ],
       empirical: WBCoach.EMPIRICAL.ern_pead,
       showBase60: false
@@ -354,6 +363,7 @@
       Object.keys(eHK).forEach(function (k) { ernMap[k] = eHK[k]; });
       Object.keys(eA).forEach(function (k) { ernMap[k] = eA[k]; });
 
+      state.ernMap = ernMap;
       var evs = [];
       (daily.index.items || []).forEach(function (it) {
         var st = state.stocks[it.c];
@@ -362,12 +372,16 @@
         var sorted = rows.filter(function (r) { return r && r.d; }).slice().sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
         var prevAbs5 = [], prevR1w = null;
         sorted.forEach(function (r) {
-          var t0 = findDateIdx(st.d, r.d);
+          var ed = String(r.d).slice(0, 10);
+          var idx = findDateIdx(st.d, ed);
+          var tm = String(r.t || r.tm || '').trim();
+          var isAmc = (it.m === 'US' && tm >= '16:00') || ((it.m === 'HK' || it.m === 'A') && tm >= '15:00');
+          var t0 = (st.d[idx] === ed && isAmc) ? idx : (idx - 1);
           if (t0 >= PRE + 10 && t0 + FWD < st.d.length - 1) {
             var histMean = prevAbs5.length ? (prevAbs5.slice(-4).reduce(function (a, b) { return a + b; }, 0) / Math.min(4, prevAbs5.length)) : null;
-            evs.push({ c: it.c, n: it.n, m: it.m, s: it.s, t0: t0, d: r.d, p: r.p, yoy: r.yoy, histErnMove: histMean, lagR1w: prevR1w });
+            evs.push({ c: it.c, n: it.n, m: it.m, s: it.s, t0: t0, d: ed, p: r.p, yoy: r.yoy, histErnMove: histMean, lagR1w: prevR1w });
             if (st.c[t0] > 0) prevAbs5.push(Math.abs((st.c[t0 + 5] / st.c[t0] - 1) * 100));
-          if (r.r1w !== null && r.r1w !== undefined && isFinite(r.r1w)) prevR1w = r.r1w;
+            if (r.r1w !== null && r.r1w !== undefined && isFinite(r.r1w)) prevR1w = r.r1w;
           }
         });
       });

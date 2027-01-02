@@ -31,7 +31,9 @@
 
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
   function upDownColors() {
-    var cs = document.documentElement.getAttribute('data-colorscheme') || 'hk';
+    var cs = (window.WB && typeof WB.updownMode === 'function')
+      ? WB.updownMode()
+      : (document.documentElement.getAttribute('data-updown') || document.documentElement.getAttribute('data-color-mode') || localStorage.getItem('desk_updown') || 'hk');
     return cs === 'cn' ? { up: '#e11d48', dn: '#12874a' } : { up: '#12874a', dn: '#e11d48' };
   }
   // ECharts options use CN-canonical colors; unified-echarts.js auto-swaps once for HK mode
@@ -322,8 +324,8 @@
     var ofiCls = ofi5m >= 0.18 ? 'sig-bull' : (ofi5m <= -0.18 ? 'sig-bear' : 'sig-neut');
     var rvTag = rv30m <= 0.45 ? ('低波稳健 ' + rv30m.toFixed(2) + '%') : (rv30m >= 1.10 ? ('高波脉冲 ' + rv30m.toFixed(2) + '%') : ('常规波动 ' + rv30m.toFixed(2) + '%'));
     var rvCls = rv30m <= 0.45 ? 'sig-bull' : (rv30m >= 1.10 ? 'sig-warn' : 'sig-neut');
-    rows.push({ k: '5m OFI × 站稳VWAP (v4.5)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v4.5 日K+日内实证核心筹码指标）' });
-    rows.push({ k: '30m 已实现波动 RV (v4.5)', pill: rvTag, cls: rvCls, d: 'v4.5 实证：低 30m RV 在美/港/A 三地全为正贡献（Top-12 精简全池 OOS IC +0.190）' });
+    rows.push({ k: '5m OFI × 站稳VWAP (v6.0)', pill: ofiTag, cls: ofiCls, d: '全天站稳 VWAP 时长占比 ' + Math.round(vwAbove * 100) + '%（v6.0 18维日内执行核心筹码指标）' });
+    rows.push({ k: '30m 已实现波动 RV (v6.0)', pill: rvTag, cls: rvCls, d: 'v6.0 实证：低 30m RV 承接更稳，高波脉冲追高滑点损耗显著' });
     // v4.1 Past-10D Intraday Memory Flow (strictly from prior completed sessions in stockData)
     var priorSess = (stockData && stockData.sessions) ? stockData.sessions.filter(function (ps) { return ps && ps.d && ps.d < sess.d && ps.c && ps.c.length >= 20; }).slice(-10) : [];
     if (priorSess.length >= 1) {
@@ -345,7 +347,7 @@
       var mOfi10 = sOfi10 / priorSess.length, mVp10 = sVp10 / priorSess.length;
       var p10Tag = (p1C1 >= 0.3 && mOfi10 >= 0.05) ? '尾盘扫货延续 ↑' : ((p1C1 <= -0.3 && mOfi10 <= -0.05) ? '尾盘持续派发 ↓' : '近10日流中性');
       var p10Cls = (p1C1 >= 0.3 && mOfi10 >= 0.05) ? 'sig-bull' : ((p1C1 <= -0.3 && mOfi10 <= -0.05) ? 'sig-bear' : 'sig-neut');
-      rows.push({ k: '过去10日日内记忆流 (v4.5)', pill: p10Tag, cls: p10Cls, d: '昨日尾盘1h ' + fmtSgn(p1C1, 2, '%') + ' · 近' + priorSess.length + '日OFI ' + fmtSgn(mOfi10, 2, '') + ' · VWAP溢价 ' + fmtSgn(mVp10, 2, '%') });
+      rows.push({ k: '过去10日日内记忆流 (v6.0)', pill: p10Tag, cls: p10Cls, d: '昨日尾盘1h ' + fmtSgn(p1C1, 2, '%') + ' · 近' + priorSess.length + '日OFI ' + fmtSgn(mOfi10, 2, '') + ' · VWAP溢价 ' + fmtSgn(mVp10, 2, '%') });
     }
     var intraV4 = (window.WBCoach && typeof WBCoach.evaluateIntradayV4 === 'function')
       ? WBCoach.evaluateIntradayV4(sess, t0, { market: mkt, priorSessions: priorSess, adr: adr })
@@ -354,17 +356,17 @@
       var ivCls = intraV4.tone === 'bull' ? 'sig-bull' : (intraV4.tone === 'bear' ? 'sig-bear' : 'sig-neut');
       if (intraV4.sniper) {
         rows.unshift({
-          k: '⭐ 高胜率狙击提醒',
+          k: '⚡ 盘中择时/防追高执行提醒',
           pill: intraV4.sniper.tag,
           cls: intraV4.sniper.tone === 'bull' ? 'sig-bull' : 'sig-bear',
           d: '<b>' + intraV4.sniper.desc + '</b>'
         });
       }
       rows.push({
-        k: 'v4.5 三地 Top-12 日内模型',
+        k: 'v6.0 18维日内执行模型',
         pill: intraV4.mktTag + ' · ' + intraV4.label + ' (' + intraV4.prob + '%)',
         cls: ivCls,
-        d: '至收盘期望 ' + fmtSgn(intraV4.expRet, 2, '%') + ' · 主驱动: ' + (intraV4.drivers || '多因子均衡') + ' (OOS IC ' + intraV4.icNote + ')'
+        d: '至收盘毛期望 ' + fmtSgn(intraV4.expRet, 2, '%') + ' · 主驱动: ' + (intraV4.drivers || '多因子均衡') + ' (OOS IC ' + intraV4.icNote + ' · 仅作择时降滑点/防追高)'
       });
     }
 
@@ -455,7 +457,7 @@
         return '<button type="button" class="btn-sm' + (p[b.k] ? ' on' : '') + '" data-ind="' + b.k + '">' + b.l + '</button>';
       }).join('') +
       '<button type="button" class="btn-sm' + (state.drawerMode === 'glossary' ? ' on' : '') + '" data-drawer="glossary" style="margin-left:auto">📖 日内指标与实证手册</button>' +
-      '<button type="button" class="btn-sm' + (state.drawerMode === 'hint' ? ' on' : '') + '" data-drawer="hint">🧭 盘前 10 维体检 · v4.5 (零剧透)</button>' +
+      '<button type="button" class="btn-sm' + (state.drawerMode === 'hint' ? ' on' : '') + '" data-drawer="hint">🧭 盘前 10 维体检 · v6.0 (零剧透)</button>' +
       '</div>';
 
     if (state.drawerMode === 'glossary') {
@@ -471,7 +473,7 @@
         }).join('') + '</div></div>';
     } else if (state.drawerMode === 'hint' && state.cur) {
       html += '<div class="coach-drawer">' +
-        '<div class="drawer-sub"><b>苏格拉底式盘前体检（严格 T0 截点，零未来泄露）</b>：先核对这 10 项日内微观事实（含 v4.5 三地 Top-12 日内模型、过去 10 日记忆流与 30m RV），再判断做多 / 观望 / 做空：</div>' +
+        '<div class="drawer-sub"><b>苏格拉底式盘前体检（严格 T0 截点，零未来泄露）</b>：先核对这 10 项日内微观事实（含 v6.0 18维日内执行模型、过去 10 日记忆流与 30m RV），再判断择时方向：</div>' +
         renderDiagHtml(state.cur.setup.rows) +
         '<div class="drawer-sub" style="margin-top:6px;margin-bottom:0;color:var(--ink3)">自问 3 步：① 今日是「单边趋势日 (高ER)」还是「震荡拉锯日 (低ER)」？② 现价在 VWAP 上方还是下方，ORB-30m 是真突破还是假突破陷阱？③ 成交量是否高于金色 U 型历史中位线？</div>' +
       '</div>';
@@ -537,7 +539,7 @@
 
     // Build visible price / OHLC arrays (strictly null after limit!)
     var linePx = new Array(n).fill(null);
-    var ohlc = new Array(n).fill(null);
+    var ohlc = new Array(n).fill('-');
     var volBars = new Array(n).fill(null);
     var uBarLine = new Array(n).fill(null);
     var uBarRaw = (cur.stockData && cur.stockData.u_bar) || [];
@@ -1009,7 +1011,7 @@
       poHtml: '<div class="po-banner ' + poCls + '"><b>' + poTag + '</b><span>' + poMsg + '</span></div>',
       pathHtml: pathHtml,
       summary: '真实标的为 <b>' + cur.item.n + ' (' + cur.item.c + ' · ' + cur.item.s + ')</b>，交易日 <b>' + sess.d + '</b>。隔夜跳空 ' + fmtSgn(cur.setup.gapPct, 2, '%') + '，你在 <b>' + sess.t[t0] + '</b>（现价 ' + px0.toFixed(2) + '）选择<b>' + (dir === 1 ? '做多' : (dir === -1 ? '做空' : '观望')) + '</b>，后续' + hzTitle + '走至 <b>' + pxEnd.toFixed(2) + '（' + fmtSgn(realRet, 2, '%') + '）</b>。',
-      indTitle: '📐 T0 十维日内微观结构 & v4.5 三地 Top-12 模型体检（客观事实）',
+      indTitle: '📐 T0 十维日内微观结构 & v6.0 18维执行模型体检（客观事实）',
       indHtml: renderDiagHtml(cur.setup.rows),
       logic: logicBullets,
       empTitle: '📊 60D 真实 5m 大样本实证对照',
@@ -1141,8 +1143,12 @@
       }
     });
 
-    window.addEventListener('wb-theme-change', function () { renderChart(); renderStatsAndHistory(); });
-    window.addEventListener('wb-color-change', function () { renderClues(); renderChart(); renderStatsAndHistory(); });
+    var onThemeI = function () { renderChart(); renderStatsAndHistory(); };
+    var onColorI = function () { renderClues(); renderChart(); renderStatsAndHistory(); };
+    window.addEventListener('desk-theme-change', onThemeI);
+    window.addEventListener('wb-theme-change', onThemeI);
+    window.addEventListener('desk-updown-change', onColorI);
+    window.addEventListener('wb-color-change', onColorI);
   }
 
   function init() {

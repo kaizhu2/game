@@ -32,7 +32,9 @@
   function getChart(id) {
     var el = document.getElementById(id);
     if (!el || typeof echarts === 'undefined') return null;
-    return echarts.getInstanceByDom(el) || echarts.init(el);
+    var ch = echarts.getInstanceByDom(el) || echarts.init(el);
+    if (window.WBCoach && WBCoach.registerChart) WBCoach.registerChart(ch);
+    return ch;
   }
   function rankName(nav, rounds) {
     if (rounds < 3) return '解禁新手';
@@ -91,7 +93,7 @@
       { l: '名义 / 真实可售比例', v: c.headlinePct + '% / ' + c.sellablePct + '%', s: '已扣除未转内资股与不减持（零重复扣减）' },
       { l: 'CCASS 五维排雷', v: c.ccassVeto ? '⚠ 触发存仓/派发预警' : '✓ 五维排雷通过', s: c.ccassVeto ? '存在临期存货/托管新存/中资派发/散户接盘' : '未见异常大额存货或散户接盘' },
       { l: 'PIT 市值 & 破发度', v: (c.mcapPitYi != null ? c.mcapPitYi + '亿 HKD' : '—'), s: '较发行价 ' + fmtSgn(c.vsIpoPitPct, 1) + ' · 行业：' + c.sector },
-      { l: '量价消化 & v4.7 日K', v: '已消化 ' + (c.actualDigestPct != null ? c.actualDigestPct + '%' : '—') + ' · Q' + c.v45.q, s: c.v45.label + ' (日波 ' + c.v45.rv20_d + '%)' },
+      { l: '量价消化 & 日K分档', v: '已消化 ' + (c.actualDigestPct != null ? c.actualDigestPct + '%' : '—') + ' · Q' + c.v45.q, s: c.v45.label + ' (日波 ' + c.v45.rv20_d + '%)' },
       { l: '市场情绪 & IPO 热度', v: '相对恒指 ' + fmtSgn(c.relHsi20Pct, 1), s: '同周解禁 ' + (c.weekUnlockCount || 1) + ' 宗 · 认购 ' + (c.ipoSubX != null ? c.ipoSubX + 'x' : '—') + ' · 首日 ' + fmtSgn(c.ipoRet1Pct, 1) }
     ];
     document.getElementById('clueGrid').innerHTML = clues.map(function (x) {
@@ -232,7 +234,9 @@
       saveStats();
       renderScoreBar();
     };
+    window.addEventListener('desk-theme-change', renderChart);
     window.addEventListener('wb-theme-change', renderChart);
+    window.addEventListener('desk-updown-change', function () { renderScoreBar(); renderChart(); });
     window.addEventListener('wb-color-change', function () { renderScoreBar(); renderChart(); });
 
     WBFetch.fetchJSON(['../data/unlock_arena_cases.json', './data/unlock_arena_cases.json'], { timeoutMs: 20000 })

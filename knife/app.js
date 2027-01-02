@@ -48,7 +48,7 @@
     }
     var rv = state.rvMap[pick.it.c] || {};
     var si = state.siMap[pick.it.c] || {};
-    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, PRE, PRE + fwd, { market: pick.it.m });
+    var setup = WBCoach.analyzeSetup(ohlcAll, volAll, PRE, PRE + fwd, { market: pick.it.m, asOfDt: dtAll[PRE] });
     state.round = {
       it: pick.it, dd: pick.dd, fwd: fwd, hzLbl: hzLbl,
       dt0: dtAll[0], dtT0: dtAll[PRE], dtEnd: dtAll[PRE + fwd],
@@ -87,7 +87,7 @@
     var fwd = r.fwd;
     var visN = state.revealed ? PRE + fwd + 1 : PRE + 1;
     var xLbls = r.dtAll.map(function (d, i) { return state.revealed ? d.slice(2) : (i <= PRE ? ('D' + (i + 1)) : ('+' + (i - PRE) + 'D')); });
-    var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
+    var ohlcVis = r.ohlcAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill('-'));
     var amtVis = r.amtAll.slice(0, visN).concat(state.revealed ? [] : new Array(fwd).fill(null));
     var markLines = [
       { xAxis: PRE, lineStyle: { type: 'dashed', color: '#3b82f6', width: 1.6 }, label: { formatter: '接飞刀点 T0', color: '#3b82f6', fontSize: 10.5 } },
@@ -199,6 +199,12 @@
     document.getElementById('btnNext').onclick = pickRound;
     window.addEventListener('desk-theme-change', renderRound);
     window.addEventListener('desk-updown-change', renderRound);
+    window.addEventListener('wbcoach-models-ready', function () {
+      if (state.round && !state.revealed) {
+        state.round.setup = WBCoach.analyzeSetup(state.round.ohlcAll, state.round.volAll, PRE, PRE + state.round.fwd, { market: state.round.it.m, asOfDt: state.round.dtT0 });
+        WBCoach.refreshHintDrawer('indBar', state.round.setup);
+      }
+    });
     window.addEventListener('wbgame-account-change', renderStats);
   }
 
