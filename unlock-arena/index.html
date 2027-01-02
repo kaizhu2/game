@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>港股解禁抄底盲测竞技场 (UNLOCK ARENA) · WorkBuddy Game</title>
+<style>
+.ua-wrap{max-width:1360px;margin:0 auto;padding:16px 20px 44px}
+.score-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:14px}
+.sc-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;min-width:0}
+.sc-card .kl{font-size:11px;color:var(--ink3);font-weight:700}
+.sc-card .kv{font-size:19px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.sc-card .ks{font-size:11px;color:var(--ink3);margin-top:2px}
+.arena-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.arena-hd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.arena-hd h2{margin:0;font-size:15.5px;font-weight:800;color:var(--ink)}
+.clue-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:12px}
+.clue{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;min-width:0}
+.clue .cl{font-size:10.5px;color:var(--ink3);font-weight:700}
+.clue .cv{font-size:13.5px;font-weight:800;margin-top:2px;color:var(--ink);font-variant-numeric:tabular-nums}
+.clue .cs{font-size:10.5px;color:var(--ink3);margin-top:1px}
+.act-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+@media(max-width:760px){.act-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.act-btn{padding:12px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;text-align:center;transition:.14s;font:inherit}
+.act-btn:hover:not(:disabled){transform:translateY(-1px);border-color:var(--blue)}
+.act-btn:disabled{opacity:.55;cursor:not-allowed}
+.act-btn .at{font-size:14px;font-weight:800}
+.act-btn .as{font-size:11px;color:var(--ink3);margin-top:3px}
+.act-S{border-color:rgba(18,135,74,.45)}
+.act-A{border-color:rgba(16,185,129,.40)}
+.act-B{border-color:rgba(217,119,6,.40)}
+.act-C{border-color:rgba(200,50,43,.40)}
+.reveal-box{margin-top:14px;padding:14px 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);display:none}
+.reveal-box.open{display:block}
+.pk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+@media(max-width:760px){.pk-grid{grid-template-columns:1fr}}
+.pk-card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 13px;min-width:0}
+.factor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px;margin-top:10px}
+.f-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:7px;background:var(--panel);border:1px solid var(--line2);font-size:11.5px;min-width:0}
+.f-pos{color:#12874a;font-weight:800}
+.f-neg{color:#c8322b;font-weight:800}
+.f-neu{color:var(--ink3);font-weight:700}
+.tag-sm{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:700;background:var(--panel2);color:var(--ink2);border:1px solid var(--line2)}
+</style>
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../shared/unified-ui.css">
+<link rel="stylesheet" href="../colorscheme.css">
+<link rel="stylesheet" href="../shared/game-core.css">
+<link rel="stylesheet" href="../theme-dark.css">
+<script src="../theme.js?v=3"></script>
+<script src="../shared/wb-utils.js"></script>
+<script src="../shared/unified-fetch.js"></script>
+<script src="../shared/l1-governance.js"></script>
+<script src="../shared/vendor/echarts.min.js"></script>
+<script src="../shared/unified-echarts.js?v=2"></script>
+<script src="../shared/game-account.js"></script>
+<script src="../shared/game-coach.js?v=6"></script>
+</head>
+<body data-theme-control="1" data-color-control="1">
+
+<header>
+  <div class="hd">
+    <a class="logo" href="../index.html"><i></i>WORKBUDDY GAME <span>港股解禁抄底盲测竞技场</span></a>
+    <nav><a class="on" href="index.html">09 · 解禁抄底盲测 PK v5.0 AI 教练</a></nav>
+    <div class="asof" id="asof">加载题库中…</div>
+  </div>
+</header>
+
+<div class="ua-wrap">
+  <div class="score-bar" id="scoreBar"></div>
+
+  <div class="arena-card">
+    <div class="arena-hd">
+      <h2 id="roundTitle">盲测第 1 局 · 匿名港股 ≥10% 解禁事件（隐藏代码与日期）</h2>
+      <div class="pill-bar" id="modeBar">
+        <button class="pill on" data-mode="all" type="button">全部随机</button>
+        <button class="pill" data-mode="sc" type="button">高能 S/A vs C 对决</button>
+        <button class="pill" id="btnReset" type="button">重置战绩</button>
+      </div>
+    </div>
+
+    <div class="clue-grid" id="clueGrid"></div>
+
+    <div id="chartArena" style="width:100%;height:390px;min-height:390px"></div>
+
+    <div class="act-row" id="actRow">
+      <button class="act-btn act-S" data-pos="25" data-grade="S" type="button">
+        <div class="at">🔥 重仓狙击 (25% 仓)</div>
+        <div class="as">对应 S 级王牌 · 固定 +12%→+3% 保本锁</div>
+      </button>
+      <button class="act-btn act-A" data-pos="15" data-grade="A" type="button">
+        <div class="at">📈 标准配置 (15% 仓)</div>
+        <div class="as">对应 A 级精选 · 顺势吃反弹</div>
+      </button>
+      <button class="act-btn act-B" data-pos="8" data-grade="B" type="button">
+        <div class="at">⚖ 轻仓试探 (8% 仓)</div>
+        <div class="as">对应 B 级观察 · 控仓博弈</div>
+      </button>
+      <button class="act-btn act-C" data-pos="0" data-grade="C" type="button">
+        <div class="at">🛡 零仓回避 (0% 仓)</div>
+        <div class="as">对应 C 级排雷 · 拒绝接飞刀</div>
+      </button>
+    </div>
+
+    <div id="revealBox" class="reveal-box"></div>
+  </div>
+</div>
+
+<script src="../colorscheme.js"></script>
+<script src="./app.js?v=1"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-01 16:41",
+  "updated_at": "2027-01-02 08:19",
   "schema_version": "1.1",
   "health": {
     "quiz": {
@@ -56,6 +56,13 @@
       "status": "ok",
       "cadence": "live",
       "updated_at": "2027-01-01T16:41:14+08:00",
+      "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
+    },
+    "unlock-arena": {
+      "title": "港股解禁抄底盲测场",
+      "status": "ok",
+      "cadence": "weekly",
+      "updated_at": "2027-01-02 08:18",
       "data_source": "local daily OHLCV + https://kaizhu2.github.io/tools/"
     }
   }

@@ -35,6 +35,7 @@ jobs:
           python3 scripts/build_daily_ohlcv.py
           python3 scripts/build_signal_models.py
           python3 scripts/build_earnings_radar_model.py
+          python3 scripts/build_unlock_arena.py
           python3 scripts/l1_governance.py
           python3 scripts/audit_site_parity.py
 

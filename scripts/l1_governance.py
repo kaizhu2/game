@@ -16,6 +16,7 @@ MODULE_SPECS = {
     "draft": {"title": "风格轮动选秀", "cadence": "weekly", "paths": ["data/daily_index.json"]},
     "intraday": {"title": "分时博弈实验室", "cadence": "weekly", "paths": ["data/intraday_index.json"]},
     "radar": {"title": "实战看图决策台", "cadence": "live", "paths": ["data/signal_models.json"]},
+    "unlock-arena": {"title": "港股解禁抄底盲测场", "cadence": "weekly", "paths": ["data/unlock_arena_cases.json"]},
 }
 
 
