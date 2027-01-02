@@ -87,7 +87,12 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
 :root[data-theme="dark"] .hero-bar,:root[data-theme="dark"] .card{background:var(--panel) !important;border-color:var(--line) !important}
 :root[data-theme="dark"] .tag{background:var(--panel3) !important}
 :root[data-theme="dark"] #groupNav a:hover,:root[data-theme="dark"] #deskToggles button:hover{background:var(--panel3) !important}
+.card[data-id="radar"]{display:none}
+:root[data-radar-open="1"] .card[data-id="radar"]{display:flex}
+.secret-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:rgba(15,23,42,.92);color:#f8fafc;padding:8px 16px;border-radius:999px;font-size:12.5px;font-weight:700;letter-spacing:.02em;box-shadow:0 8px 24px rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;z-index:9999}
+.secret-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
+<script>try{if(localStorage.getItem('wb_radar_unlocked')==='1')document.documentElement.setAttribute('data-radar-open','1');}catch(e){}</script>
 </head>
 <body data-theme-control="1" data-color-control="1">
 
@@ -231,17 +236,65 @@ header{background:linear-gradient(180deg,#fff 0%,#fbfcfd 100%);border-bottom:1px
     });
   }
 
+  var activeGroup = 'all';
+  function isRadarOpen() {
+    try { return localStorage.getItem('wb_radar_unlocked') === '1'; } catch (e) { return false; }
+  }
+  function applyRadarVisibility() {
+    var open = isRadarOpen();
+    if (open) document.documentElement.setAttribute('data-radar-open', '1');
+    else document.documentElement.removeAttribute('data-radar-open');
+    var gcAll = document.querySelector('#groupNav a[data-group="all"] .gc');
+    var gcTrend = document.querySelector('#groupNav a[data-group="trend"] .gc');
+    if (gcAll) gcAll.textContent = open ? '9' : '8';
+    if (gcTrend) gcTrend.textContent = open ? '3' : '2';
+    document.querySelectorAll('#cardGrid .card').forEach(function (c) {
+      var isRadar = c.getAttribute('data-id') === 'radar';
+      if (isRadar && !open) { c.style.display = 'none'; return; }
+      c.style.display = (activeGroup === 'all' || c.getAttribute('data-group') === activeGroup) ? '' : 'none';
+    });
+  }
+  function showSecretToast(msg) {
+    var t = document.getElementById('wbSecretToast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'wbSecretToast';
+      t.className = 'secret-toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(function () { t.classList.remove('show'); }, 2000);
+  }
+  var logoEl = document.querySelector('header .logo');
+  if (logoEl) {
+    var tapCnt = 0, tapTm = null;
+    logoEl.addEventListener('click', function (e) {
+      e.preventDefault();
+      tapCnt++;
+      clearTimeout(tapTm);
+      tapTm = setTimeout(function () { tapCnt = 0; }, 1800);
+      if (tapCnt >= 5) {
+        tapCnt = 0;
+        var nextOpen = !isRadarOpen();
+        try { localStorage.setItem('wb_radar_unlocked', nextOpen ? '1' : '0'); } catch (err) {}
+        applyRadarVisibility();
+        showSecretToast(nextOpen ? '🔓 实战看图决策台已解锁' : '🔒 实战看图决策台已隐藏');
+      }
+    });
+  }
+
   var nav = document.getElementById('groupNav');
   nav.addEventListener('click', function (e) {
     var a = e.target.closest('a[data-group]');
     if (!a) return;
     e.preventDefault();
-    var g = a.getAttribute('data-group');
+    activeGroup = a.getAttribute('data-group');
     nav.querySelectorAll('a[data-group]').forEach(function (x) { x.classList.toggle('on', x === a); });
-    document.querySelectorAll('#cardGrid .card').forEach(function (c) {
-      c.style.display = (g === 'all' || c.getAttribute('data-group') === g) ? '' : 'none';
-    });
+    applyRadarVisibility();
   });
+  applyRadarVisibility();
 
   window.addEventListener('wbgame-account-change', renderHero);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderHero);
