@@ -1169,7 +1169,6 @@
     chgEl.textContent = fmtSgn(chgPct, 2, '%');
     chgEl.style.color = chgPct >= 0 ? ud.up : ud.dn;
     document.getElementById('qSrc').textContent = srcTxt;
-    document.getElementById('btnDes').href = 'https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(sym.code);
 
     var dDir = dE ? dE.tier.dir : 0;
     var iDir = iE ? iE.tier.dir : 0;

@@ -1078,7 +1078,7 @@
     tb.innerHTML = state.hist.slice(0, 30).map(function (r) {
       var rc = r.ret >= 0 ? ud.up : ud.dn;
       var pc = r.pnl > 0 ? '#12874a' : (r.pnl < 0 ? '#c8322b' : 'var(--ink3)');
-      return '<tr style="cursor:pointer" data-des="' + r.code + '">' +
+      return '<tr>' +
         '<td>#' + r.n + '</td>' +
         '<td><b>' + r.name + '</b> <span style="color:var(--ink3);font-size:11px">' + r.code + '</span></td>' +
         '<td>' + r.dt + '</td>' +
@@ -1088,11 +1088,6 @@
         '<td style="color:' + pc + ';font-weight:700">' + fmtSgn(r.pnl, 2, '%') + '</td>' +
       '</tr>';
     }).join('');
-    tb.querySelectorAll('tr[data-des]').forEach(function (tr) {
-      tr.onclick = function () {
-        window.open('https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(tr.getAttribute('data-des')), '_blank', 'noopener');
-      };
-    });
   }
 
   function bindEvents() {

@@ -1183,7 +1183,7 @@
     var cls = cfg.win ? 'coach-card win' : 'coach-card loss';
     var eloCls = cfg.eloDelta >= 0 ? 'coach-elo up' : 'coach-elo dn';
     var eloTxt = 'ELO ' + (cfg.eloDelta >= 0 ? '+' : '') + cfg.eloDelta + ' → ' + cfg.eloNow + ' (' + cfg.tierName + ')';
-    var linkHtml = cfg.desCode ? '<a class="coach-link" href="https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(cfg.desCode) + '" target="_blank" rel="noopener">去 DES 看完整研报 →</a>' : '';
+    var linkHtml = '';
 
     var poHtml = cfg.poHtml || '';
     if (!poHtml && cfg.setup && cfg.userDir !== undefined) {

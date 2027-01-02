@@ -202,7 +202,7 @@
     var tbody = document.querySelector('#histTable tbody');
     if (tbody) {
       tbody.innerHTML = state.hist.slice().reverse().map(function (x, i) {
-        return '<tr onclick="window.open(\'https://kaizhu2.github.io/tools/des/?code=' + encodeURIComponent(x.c) + '\',\'_blank\')">' +
+        return '<tr>' +
           '<td>#' + (state.hist.length - i) + '</td><td><b>' + x.c + '</b> ' + x.n + '</td><td>' + x.dtT0 + '</td><td>' + x.hz + '</td><td>' + x.dirTxt + '</td>' +
           '<td style="color:' + (x.fwdRet >= 0 ? ud.up : ud.dn) + '">' + fmtSgn(x.fwdRet) + '</td>' +
           '<td style="color:' + (x.pnl >= 0 ? ud.up : ud.dn) + ';font-weight:700">' + fmtSgn(x.pnl) + '</td></tr>';
