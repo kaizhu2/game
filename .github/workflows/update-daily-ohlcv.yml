@@ -33,6 +33,7 @@ jobs:
       - name: Build 5Y daily OHLCV candlestick shards & refresh signal models
         run: |
           python3 scripts/build_daily_ohlcv.py
+          python3 scripts/update_daily_5y_shards_yf.py
           python3 scripts/build_signal_models.py
           python3 scripts/build_earnings_radar_model.py
           python3 scripts/build_unlock_arena.py
